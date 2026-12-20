@@ -1,0 +1,2 @@
+# Don't delete this file. I'm using Git LFS to upload the UNSW-NB15 dataset because some files are too big for GitHub.
+data/UNSW-NB15_[1-4].csv filter=lfs diff=lfs merge=lfs -text
