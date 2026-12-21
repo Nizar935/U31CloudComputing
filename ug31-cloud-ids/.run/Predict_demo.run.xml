@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Predict (demo with saved model)" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="ids.Predict" />
+    <module name="cloud-ids" />
+    <option name="PROGRAM_PARAMETERS" value="model=models/ids-model.bin unsw=../data/UNSW-NB15_4.csv limit=5000 out=results/predictions.csv" />
+    <option name="WORKING_DIRECTORY" value="$MODULE_WORKING_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

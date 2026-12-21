@@ -3,7 +3,7 @@
     <option name="MAIN_CLASS_NAME" value="ids.Main" />
     <module name="cloud-ids" />
     <option name="PROGRAM_PARAMETERS" value="model=smile trees=35" />
-    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="WORKING_DIRECTORY" value="$MODULE_WORKING_DIR$" />
     <method v="2">
       <option name="Make" enabled="true" />
     </method>

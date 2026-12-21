@@ -1,40 +1,123 @@
-# UG-31 Cloud-IDS: Java detection pipeline (Member 1)
+# UG-31 Cloud-IDS: detection pipeline (Member 1)
 
-Leakage-free version of the Bakro et al. pipeline. Random forest from Smile; everything else is plain Java.
+Leakage-free Java version of the Bakro et al. (2024) pipeline: ADASYN + random under-sampling, GOA-GA feature
+selection and a random forest (Smile 3.0.0), trained and tested on UNSW-NB15.
 
-## Pipeline order (Main.java)
-1. Stratified 75/25 split. The test set keeps the real class proportions and is not touched until step 7.
-2. Carve a validation set (20%) out of the training part.
-3. Fit the min-max scaler on the training part only.
-4. Balance the training part only (paper's Algorithm 3: classes < 1,000 grown to ~3,000 with ADASYN; classes > 100,000 cut to 80%).
-5. GOA-GA feature selection: fitness = validation accuracy + w * (1 - selected/total).
-6. Train the final random forest twice on the same data: all features, then selected features.
-7. Evaluate both once on the untouched test set (accuracy, weighted precision/recall/F1, FAR, train/predict time).
+## Pipeline order (`ids.Main`)
+1. Load the data (raw UNSW-NB15 files, a CSV with a header, or built-in synthetic data).
+2. Stratified 75/25 split. The test set is not touched again until step 8.
+3. Carve a validation set (20%) out of the training part.
+4. Fit the min-max scaler on the training part only.
+5. Balance the training part only (paper's Algorithm 3: classes under 1,000 grown to about 3,000 with ADASYN;
+   classes over 100,000 cut to 80%).
+6. GOA-GA feature selection: fitness = validation accuracy + w × (1 − selected/total).
+7. Train the final random forest twice on the same data: all features, then the selected features.
+8. Evaluate both once on the untouched test set (accuracy, weighted precision/recall/F1, false alarm rate,
+   train and predict time), optionally save the selected-features model and a JSON results file.
+
+The difference from the paper: we split **before** feature selection and balancing, so no test record ever
+influences training. The paper's method section appears to select features before splitting.
+
+## Running it in IntelliJ
+Run configurations are included (top-right dropdown next to the green Run button):
+
+| Configuration | What it does |
+|---|---|
+| **Pipeline (UNSW-NB15 real data)** | full run on `../data`, saves `models/ids-model.bin` and `results/seed42.json` |
+| **Predict (demo with saved model)** | loads the saved model and classifies 5,000 records from `UNSW-NB15_4.csv` |
+| **Main (Smile, synthetic data)** | quick check on built-in fake data (seconds) |
+| **All tests** | the unit tests |
+
+The real-data run needs the dataset in `U31CloudComputing/data` (Git LFS: run `git lfs install`, or let
+GitHub Desktop initialise LFS, before cloning). Expect a few minutes; most of it is GOA-GA.
+
+From a terminal: `mvn compile exec:java -Dexec.args="unsw=../data seed=42 ..."` and `mvn test`.
+
+## Options (`key=value`)
+| Option | Default | Meaning |
+|---|---|---|
+| `unsw=DIR` | | folder with `UNSW-NB15_1..4.csv` and `NUSW-NB15_features.csv` (the raw files, no header) |
+| `csv=FILE` | | instead: a CSV with a header row (e.g. the official training/testing sets) |
+| `label=` | `attack_cat` | `attack_cat` = 10 classes; `Label` = Normal vs Attack. The other label column is always dropped. |
+| `drop=a,b` | | columns to leave out (see below) |
+| `sample=` | `0.05` | fraction of each class to keep from the raw files |
+| `minclass=` | `2000` | but keep at least this many records per class (all of them if a class is smaller) |
+| `model=` | `centroid` | `smile` = the random forest. `centroid` is a stand-in for quick tests only. |
+| `trees=` | `35` | trees in the final forest (the paper's 35) |
+| `fstrees=` | `trees` | trees per forest *inside* GOA-GA (fewer is much faster; we use 10) |
+| `agents=` `iters=` | `15` `30` | GOA-GA population and iterations (the paper's M and T) |
+| `w=` | `0.1` | weight of the "fewer features" reward in the fitness |
+| `seed=` | `42` | everything random uses this; same seed = same result |
+| `save=FILE` | | save the trained selected-features model |
+| `results=FILE` | | write settings and all metrics as JSON |
+
+### Why sample, and why drop those columns
+* The raw files hold 2,540,047 records (2,218,764 of them Normal). Keeping all of them needs several GB of
+  memory and makes GOA-GA, which trains hundreds of forests, impractically slow on a laptop. With `sample=0.05
+  minclass=2000` we keep 135,623 records: 5% of Normal, Generic and Exploits, at least 2,000 of the other attack
+  types, and all 1,511 Shellcode and 174 Worms records. **State this in the report.** The test set therefore has
+  the class mix of the sample, not of the full dataset.
+* `drop=srcip,dstip,sport,dsport,Stime,Ltime`: IP addresses, ports and timestamps identify *which machine at
+  which time* rather than *how the traffic behaves*. In UNSW-NB15 the attacks come from a small set of lab
+  machines, so a model can score highly by memorising addresses, which would not carry over to a real
+  network. This leaves 41 behavioural features. (Remove the `drop=` to compare.)
+
+## Using the trained model (Member 2 and Member 3)
+`ids.model.IdsModel` holds everything needed to classify a new record exactly as in training:
+text encoding → min-max scaling → the GOA-GA selected columns → the forest.
+
+```java
+IdsModel model = IdsModel.load(Path.of("models/ids-model.bin"));
+
+Map<String, String> record = Map.of("proto", "tcp", "state", "FIN", "service", "http",
+                                    "sbytes", "1540", "dbytes", "1300", "sttl", "31" /* ... */);
+String verdict = model.predict(record);          // e.g. "Normal", "Exploits", "DoS"
+boolean alert = IdsModel.isAttack(verdict);
+
+List<String> many = model.predictAll(listOfRecords);  // faster for batches
+model.inputColumns();  // the raw column names it understands
+model.usedColumns();   // the columns GOA-GA kept
+model.info();          // when/how it was trained, test accuracy
+```
+* Keys are the raw UNSW-NB15 column names (see `NUSW-NB15_features.csv`, spaces removed: `ct_src_ltm`);
+  values are the raw text as it appears in the CSV. Missing keys count as blank; unseen text values are allowed.
+* The backend needs this project (or its jar) and Smile on its classpath. Only load model files we made
+  ourselves: Java deserialization of untrusted files is unsafe.
+* `ids.Predict` is a small command-line example of the same calls (used in the demo).
+* For the cloud side, `results=` gives a JSON file per run (settings, selected features, all metrics, timings)
+  and `save=` the model file; both are plain files to upload to S3. GOA-GA's fitness evaluations are
+  independent of each other (see `GoaGa.evaluateAll`), which is the natural unit to spread across workers.
 
 ## Files
 | File | Job |
 |---|---|
-| `data/CsvLoader` | read CSV, label-encode text columns |
+| `data/UnswLoader` | reads the raw files: names from the features file, label clean-up, exact stratified sampling |
+| `data/CsvLoader` | reads a CSV with a header row |
+| `data/Schema` | text → number encoding, saved with the model (hex ports, blanks, unseen categories) |
 | `data/Splitter`, `data/MinMaxScaler` | stratified split, scaling |
 | `balance/Adasyn`, `balance/Balancer` | ADASYN and the paper's balancing rule |
-| `fs/GoaGa` | the hybrid search; fitness evaluations are independent (parallel hook) |
-| `model/SmileForest` | **the only file that uses Smile** |
-| `model/CentroidClassifier` | stand-in used for smoke tests, not the project's model |
-| `eval/Metrics` | confusion-matrix metrics |
+| `fs/GoaGa` | the hybrid GOA-GA search |
+| `model/SmileForest` | **the only file that uses Smile**; seeded so results repeat |
+| `model/IdsModel` | the saved, ready-to-use detector |
+| `model/CentroidClassifier` | stand-in for quick tests, not the project's model |
+| `eval/Metrics`, `eval/Results` | confusion-matrix metrics; JSON results file |
+| `Main`, `Predict` | the pipeline; the prediction demo |
 
-## Run
-```
-mvn compile exec:java -Dexec.args="csv=UNSW-NB15_training-set.csv label=attack_cat drop=id,label model=smile trees=35"
-```
-No `csv=` runs built-in synthetic data. Check your CSV header: `label` (the binary column) and `id` must be dropped for multi-class, otherwise the model sees the answer.
+## Results
+See `results/` (one JSON per seed) and `results/RESULTS.md` for the summary table.
 
-## What was and wasn't checked
-- Everything except `SmileForest` compiled and ran end-to-end on synthetic data with the stand-in classifier.
-- `SmileForest` was written from the smile-core 3.0.0 javadoc and was NOT compiled (no Maven access where it was written). Fix compile errors in that one file only. Newer Smile uses `RandomForest.fit(Formula, DataFrame, RandomForest.Options)`.
-- GOA constants (f=0.5, l=1.5, cMax=1, cMin=0.00004) are from the original GOA reference code, not the Bakro paper. The paper does not say how positions become feature subsets; a 0.5 threshold is used. `w=0.1`, mutation settings are our choices.
-- Smile's forest is itself multi-threaded and GoaGa evaluates agents in parallel, so expect oversubscription on small machines; set `parallel=false` in the Config if timings look odd.
+## Notes and limitations
+* Data cleaning: blank `attack_cat` = Normal; `Backdoors` merged into `Backdoor`; stray spaces trimmed;
+  hex and `-` ports handled (although ports are dropped in our runs).
+* GOA constants (f=0.5, l=1.5, cMax=1, cMin=0.00004) come from the original GOA reference code, not the Bakro
+  paper. The paper does not say how positions become feature subsets; we use a 0.5 threshold. `w`, the mutation
+  settings, `fstrees=10` and the sampling are our choices.
+* Smile only applies a tree's seed if it is greater than 1, so `SmileForest` draws seeds from 2 upwards;
+  without that, about half the trees were unseeded and results changed from run to run.
+* Comparing with the paper: our numbers are on a sample, after a leakage-free split and without IP/port/time
+  columns, so they are not expected to match the paper's Table 7 exactly.
 
-## Next steps
-- Compare results with the paper honestly (differences are expected after fixing the leakage).
-- Cloud hooks: run `GoaGa.evaluate` as separate container tasks; load the saved model from S3 in the worker.
-- Save the selected mask and trained model (Smile models are Serializable).
+## AI use
+Parts of this code (the loader, GOA-GA, balancing, model saving, tests and this README) were drafted with
+Claude (Anthropic) and then reviewed, run and tested by the group. Edit this section to describe what each of
+us actually did.
