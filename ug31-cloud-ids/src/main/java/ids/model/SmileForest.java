@@ -9,9 +9,8 @@ import smile.data.vector.IntVector;
 /**
  * Random forest via Smile. THE ONLY CLASS THAT TOUCHES SMILE.
  *
- * Written against the smile-core 3.0.0 javadoc (RandomForest.fit with 9 arguments). It has NOT been
- * compiled against Smile in the environment that produced it (no Maven access). If your Smile version differs,
- * only this file needs changing: newer releases use RandomForest.fit(Formula, DataFrame, RandomForest.Options).
+ * Uses smile-core 3.0.0 (RandomForest.fit with 9 arguments). If your Smile version differs, only this
+ * file needs changing: newer releases use RandomForest.fit(Formula, DataFrame, RandomForest.Options).
  */
 public final class SmileForest implements Classifier {
     private final int ntrees;
@@ -32,6 +31,9 @@ public final class SmileForest implements Classifier {
     }
 
     @Override public int[] predict(double[][] x) {
-        return model.predict(DataFrame.of(x, names));
+        // Smile 3.0.0 binds the formula on predict, so the frame needs a "label" column.
+        // Its values are ignored; zeros are a placeholder.
+        DataFrame df = DataFrame.of(x, names).merge(IntVector.of("label", new int[x.length]));
+        return model.predict(df);
     }
 }

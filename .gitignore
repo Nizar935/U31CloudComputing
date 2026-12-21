@@ -1,0 +1,8 @@
+# IntelliJ settings (personal to each machine)
+.idea/
+*.iml
+
+# Build output (rebuilt automatically)
+target/
+build/
+out/
