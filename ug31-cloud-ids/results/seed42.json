@@ -1,172 +1,172 @@
 {
-  "started": "2026-12-21T03:38:49",
+  "started": "2026-12-21T04:33:54",
   "data": "UNSW-NB15 raw files: ../data",
-  "sample": 0.050000,
+  "sample": 0.200000,
   "minclass": 2000,
   "model": "smile",
   "trees": 35,
   "fstrees": 10,
   "seed": 42,
-  "records": 135623,
+  "records": 512356,
   "features": 41,
   "classes": ["Normal", "Generic", "Exploits", "Fuzzers", "DoS", "Reconnaissance", "Analysis", "Backdoor", "Shellcode", "Worms"],
   "dropped": ["Ltime", "Stime", "dsport", "dstip", "sport", "srcip"],
-  "fit": 81371,
-  "validation": 20344,
-  "test": 33908,
-  "countsBeforeBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 906, 104],
-  "countsAfterBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 3102, 2987],
+  "fit": 307413,
+  "validation": 76854,
+  "test": 128089,
+  "countsBeforeBalancing": [266252, 25858, 5343, 2910, 1962, 1678, 1200, 1200, 906, 104],
+  "countsAfterBalancing": [213002, 25858, 5343, 2910, 1962, 1678, 1200, 1200, 2942, 2984],
   "agents": 15,
   "iterations": 30,
-  "w": 0.100000,
-  "goaGaSeconds": 36.507028,
-  "goaGaTrainings": 97,
-  "goaGaCacheHits": 819,
-  "bestValidationFitness": 1.021926,
-  "selectedFeatures": ["proto", "dbytes", "Dload", "smeansz", "synack", "is_ftp_login", "ct_dst_sport_ltm"],
+  "w": 0.010000,
+  "goaGaSeconds": 116.036792,
+  "goaGaTrainings": 59,
+  "goaGaCacheHits": 857,
+  "bestValidationFitness": 0.978539,
+  "selectedFeatures": ["sbytes", "sttl", "dloss", "service", "Dload", "Spkts", "dwin", "stcpb", "dtcpb", "smeansz", "dmeansz", "res_bdy_len", "Sjit", "is_sm_ips_ports", "ct_state_ttl", "ct_flw_http_mthd", "ct_srv_src", "ct_dst_ltm", "ct_src_ltm", "ct_src_dport_ltm"],
   "testAllFeatures": {
     "features": 41,
-    "accuracy": 0.944261,
-    "weightedPrecision": 0.947523,
-    "weightedRecall": 0.944261,
-    "weightedF1": 0.944989,
-    "macroFalseAlarmRate": 0.008310,
-    "trainSeconds": 1.979300,
-    "predictSeconds": 0.061281,
+    "accuracy": 0.973526,
+    "weightedPrecision": 0.972200,
+    "weightedRecall": 0.973526,
+    "weightedF1": 0.971630,
+    "macroFalseAlarmRate": 0.005591,
+    "trainSeconds": 6.891696,
+    "predictSeconds": 0.267305,
     "perClass": {
       "Normal": {
-        "precision": 0.992756,
-        "recall": 0.993258,
-        "f1": 0.993007,
-        "falseAlarmRate": 0.032561
+        "precision": 0.994806,
+        "recall": 0.996259,
+        "f1": 0.995532,
+        "falseAlarmRate": 0.033642
       },
       "Generic": {
-        "precision": 0.998866,
-        "recall": 0.980698,
-        "f1": 0.989698,
-        "falseAlarmRate": 0.000096
+        "precision": 0.996890,
+        "recall": 0.981808,
+        "f1": 0.989292,
+        "falseAlarmRate": 0.000281
       },
       "Exploits": {
-        "precision": 0.618227,
-        "recall": 0.450628,
-        "f1": 0.521288,
-        "falseAlarmRate": 0.004648
+        "precision": 0.533430,
+        "recall": 0.827942,
+        "f1": 0.648829,
+        "falseAlarmRate": 0.012808
       },
       "Fuzzers": {
-        "precision": 0.653846,
-        "recall": 0.544000,
-        "f1": 0.593886,
-        "falseAlarmRate": 0.004310
+        "precision": 0.618474,
+        "recall": 0.508251,
+        "f1": 0.557971,
+        "falseAlarmRate": 0.002995
       },
       "DoS": {
-        "precision": 0.278750,
-        "recall": 0.446000,
-        "f1": 0.343077,
-        "falseAlarmRate": 0.017271
+        "precision": 0.289538,
+        "recall": 0.145477,
+        "f1": 0.193653,
+        "falseAlarmRate": 0.002294
       },
       "Reconnaissance": {
-        "precision": 0.891204,
-        "recall": 0.770000,
-        "f1": 0.826180,
-        "falseAlarmRate": 0.001407
+        "precision": 0.930481,
+        "recall": 0.746781,
+        "f1": 0.828571,
+        "falseAlarmRate": 0.000306
       },
       "Analysis": {
-        "precision": 0.375940,
-        "recall": 0.300000,
-        "f1": 0.333704,
-        "falseAlarmRate": 0.007453
+        "precision": 0.351955,
+        "recall": 0.126000,
+        "f1": 0.185567,
+        "falseAlarmRate": 0.000909
       },
       "Backdoor": {
-        "precision": 0.298419,
-        "recall": 0.302000,
-        "f1": 0.300199,
-        "falseAlarmRate": 0.010626
+        "precision": 0.301980,
+        "recall": 0.122000,
+        "f1": 0.173789,
+        "falseAlarmRate": 0.001105
       },
       "Shellcode": {
-        "precision": 0.774678,
-        "recall": 0.955026,
-        "f1": 0.855450,
-        "falseAlarmRate": 0.003132
+        "precision": 0.669922,
+        "recall": 0.907407,
+        "f1": 0.770787,
+        "falseAlarmRate": 0.001323
       },
       "Worms": {
-        "precision": 0.393258,
-        "recall": 0.795455,
-        "f1": 0.526316,
-        "falseAlarmRate": 0.001595
+        "precision": 0.483871,
+        "recall": 0.681818,
+        "f1": 0.566038,
+        "falseAlarmRate": 0.000250
       }
     }
   },
   "testSelectedFeatures": {
-    "features": 7,
-    "accuracy": 0.939129,
-    "weightedPrecision": 0.943736,
-    "weightedRecall": 0.939129,
-    "weightedF1": 0.939753,
-    "macroFalseAlarmRate": 0.009213,
-    "trainSeconds": 0.979181,
-    "predictSeconds": 0.039276,
+    "features": 20,
+    "accuracy": 0.973511,
+    "weightedPrecision": 0.972394,
+    "weightedRecall": 0.973511,
+    "weightedF1": 0.971581,
+    "macroFalseAlarmRate": 0.005714,
+    "trainSeconds": 4.520488,
+    "predictSeconds": 0.185144,
     "perClass": {
       "Normal": {
-        "precision": 0.991706,
-        "recall": 0.991599,
-        "f1": 0.991653,
-        "falseAlarmRate": 0.037259
+        "precision": 0.994591,
+        "recall": 0.996061,
+        "f1": 0.995325,
+        "falseAlarmRate": 0.035042
       },
       "Generic": {
-        "precision": 0.996225,
-        "recall": 0.979584,
-        "f1": 0.987835,
-        "falseAlarmRate": 0.000320
+        "precision": 0.996610,
+        "recall": 0.982365,
+        "f1": 0.989436,
+        "falseAlarmRate": 0.000307
       },
       "Exploits": {
-        "precision": 0.593176,
-        "recall": 0.405745,
-        "f1": 0.481876,
-        "falseAlarmRate": 0.004648
+        "precision": 0.533778,
+        "recall": 0.827044,
+        "f1": 0.648811,
+        "falseAlarmRate": 0.012776
       },
       "Fuzzers": {
-        "precision": 0.635854,
-        "recall": 0.454000,
-        "f1": 0.529755,
-        "falseAlarmRate": 0.003891
+        "precision": 0.613131,
+        "recall": 0.500825,
+        "f1": 0.551317,
+        "falseAlarmRate": 0.003019
       },
       "DoS": {
-        "precision": 0.269474,
-        "recall": 0.256000,
-        "f1": 0.262564,
-        "falseAlarmRate": 0.010387
+        "precision": 0.294554,
+        "recall": 0.145477,
+        "f1": 0.194763,
+        "falseAlarmRate": 0.002239
       },
       "Reconnaissance": {
-        "precision": 0.925333,
-        "recall": 0.694000,
-        "f1": 0.793143,
-        "falseAlarmRate": 0.000838
+        "precision": 0.915225,
+        "recall": 0.756795,
+        "f1": 0.828504,
+        "falseAlarmRate": 0.000385
       },
       "Analysis": {
-        "precision": 0.387324,
-        "recall": 0.330000,
-        "f1": 0.356371,
-        "falseAlarmRate": 0.007813
+        "precision": 0.397260,
+        "recall": 0.116000,
+        "f1": 0.179567,
+        "falseAlarmRate": 0.000690
       },
       "Backdoor": {
-        "precision": 0.281761,
-        "recall": 0.448000,
-        "f1": 0.345946,
-        "falseAlarmRate": 0.017092
+        "precision": 0.400966,
+        "recall": 0.166000,
+        "f1": 0.234795,
+        "falseAlarmRate": 0.000972
       },
       "Shellcode": {
-        "precision": 0.569079,
-        "recall": 0.915344,
-        "f1": 0.701826,
-        "falseAlarmRate": 0.007814
+        "precision": 0.643264,
+        "recall": 0.896825,
+        "f1": 0.749171,
+        "falseAlarmRate": 0.001472
       },
       "Worms": {
-        "precision": 0.363636,
-        "recall": 0.909091,
-        "f1": 0.519481,
-        "falseAlarmRate": 0.002067
+        "precision": 0.530303,
+        "recall": 0.795455,
+        "f1": 0.636364,
+        "falseAlarmRate": 0.000242
       }
     }
   },
-  "finished": "2026-12-21T03:39:41"
+  "finished": "2026-12-21T04:36:23"
 }

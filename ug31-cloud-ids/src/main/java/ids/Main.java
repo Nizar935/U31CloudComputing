@@ -22,11 +22,11 @@ import java.util.function.Supplier;
  *
  * Data (pick one; neither = built-in synthetic demo data):
  *   unsw=DIR       folder with the raw UNSW-NB15_1..4.csv files and NUSW-NB15_features.csv
- *                  sample=0.05 minclass=2000 (see UnswLoader), label=attack_cat (or Label for normal/attack)
+ *                  sample=0.2 minclass=2000 (see UnswLoader), label=attack_cat (or Label for normal/attack)
  *   csv=FILE       a CSV with a header row, label=COLUMN
  *   drop=a,b,c     columns to leave out
  * Model:   model=smile|centroid trees=35 fstrees=35 (trees used inside GOA-GA; fewer is faster) seed=42
- * GOA-GA:  agents=15 iters=30 w=0.1
+ * GOA-GA:  agents=15 iters=30 w=0.01
  * Output:  save=models/ids-model.bin (trained selected-features model)  results=results/run.json
  */
 public final class Main {
@@ -46,7 +46,7 @@ public final class Main {
         Dataset ds;
         if (a.containsKey("unsw")) {
             UnswLoader.Options o = new UnswLoader.Options(a.getOrDefault("label", "attack_cat"), drop,
-                    Double.parseDouble(a.getOrDefault("sample", "0.05")), Integer.parseInt(a.getOrDefault("minclass", "2000")), seed);
+                    Double.parseDouble(a.getOrDefault("sample", "0.2")), Integer.parseInt(a.getOrDefault("minclass", "2000")), seed);
             ds = UnswLoader.load(Path.of(a.get("unsw")), o);
             res.put("data", "UNSW-NB15 raw files: " + a.get("unsw"));
             res.put("sample", o.sample()); res.put("minclass", o.minPerClass());
@@ -91,7 +91,7 @@ public final class Main {
 
         // 5: GOA-GA on balanced training data, scored on the (unbalanced, untouched-by-resampling) validation set
         GoaGa.Config cfg = new GoaGa.Config(Integer.parseInt(a.getOrDefault("agents", "15")), Integer.parseInt(a.getOrDefault("iters", "30")),
-                Double.parseDouble(a.getOrDefault("w", "0.1")), 1.0, 0.00004, 3, 0.1, 0.1, 0.5, seed, true);
+                Double.parseDouble(a.getOrDefault("w", "0.01")), 1.0, 0.00004, 3, 0.1, 0.1, 0.5, seed, true);
         long t0 = System.nanoTime();
         GoaGa.Result fs = new GoaGa(cfg, bal.x(), bal.y(), xVal, yVal, fsFactory).run();
         double fsSec = (System.nanoTime() - t0) / 1e9;

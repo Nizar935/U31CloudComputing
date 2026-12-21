@@ -23,13 +23,13 @@ Run configurations are included (top-right dropdown next to the green Run button
 
 | Configuration | What it does |
 |---|---|
-| **Pipeline (UNSW-NB15 real data)** | full run on `../data`, saves `models/ids-model.bin` and `results/seed42.json` |
+| **Pipeline (UNSW-NB15 real data)** | full run on `../data` (`sample=0.2 w=0.01`), saves `models/ids-model.bin` and `results/seed42.json` |
 | **Predict (demo with saved model)** | loads the saved model and classifies 5,000 records from `UNSW-NB15_4.csv` |
 | **Main (Smile, synthetic data)** | quick check on built-in fake data (seconds) |
 | **All tests** | the unit tests |
 
 The real-data run needs the dataset in `U31CloudComputing/data` (Git LFS: run `git lfs install`, or let
-GitHub Desktop initialise LFS, before cloning). Expect a few minutes; most of it is GOA-GA.
+GitHub Desktop initialise LFS, before cloning). Expect a few minutes; most of it is GOA-GA. It uses up to 4 GB of memory.
 
 From a terminal: `mvn compile exec:java -Dexec.args="unsw=../data seed=42 ..."` and `mvn test`.
 
@@ -40,23 +40,23 @@ From a terminal: `mvn compile exec:java -Dexec.args="unsw=../data seed=42 ..."` 
 | `csv=FILE` | | instead: a CSV with a header row (e.g. the official training/testing sets) |
 | `label=` | `attack_cat` | `attack_cat` = 10 classes; `Label` = Normal vs Attack. The other label column is always dropped. |
 | `drop=a,b` | | columns to leave out (see below) |
-| `sample=` | `0.05` | fraction of each class to keep from the raw files |
+| `sample=` | `0.2` | fraction of each class to keep from the raw files |
 | `minclass=` | `2000` | but keep at least this many records per class (all of them if a class is smaller) |
 | `model=` | `centroid` | `smile` = the random forest. `centroid` is a stand-in for quick tests only. |
 | `trees=` | `35` | trees in the final forest (the paper's 35) |
 | `fstrees=` | `trees` | trees per forest *inside* GOA-GA (fewer is much faster; we use 10) |
 | `agents=` `iters=` | `15` `30` | GOA-GA population and iterations (the paper's M and T) |
-| `w=` | `0.1` | weight of the "fewer features" reward in the fitness |
+| `w=` | `0.01` | weight of the "fewer features" reward in the fitness (0.1 keeps only ~7 features and loses accuracy) |
 | `seed=` | `42` | everything random uses this; same seed = same result |
 | `save=FILE` | | save the trained selected-features model |
 | `results=FILE` | | write settings and all metrics as JSON |
 
 ### Why sample, and why drop those columns
 * The raw files hold 2,540,047 records (2,218,764 of them Normal). Keeping all of them needs several GB of
-  memory and makes GOA-GA, which trains hundreds of forests, impractically slow on a laptop. With `sample=0.05
-  minclass=2000` we keep 135,623 records: 5% of Normal, Generic and Exploits, at least 2,000 of the other attack
-  types, and all 1,511 Shellcode and 174 Worms records. **State this in the report.** The test set therefore has
-  the class mix of the sample, not of the full dataset.
+  memory and makes GOA-GA, which trains hundreds of forests, impractically slow on a laptop. With `sample=0.2
+  minclass=2000` we keep 512,356 records: 20% of every class, but at least 2,000 of Analysis and Backdoor, and all
+  1,511 Shellcode and 174 Worms records. Normal is still 87% of the sample, as in the full data. A 5% sample gave
+  about 3 points lower accuracy (see `results/RESULTS.md`). **State the sampling in the report.**
 * `drop=srcip,dstip,sport,dsport,Stime,Ltime`: IP addresses, ports and timestamps identify *which machine at
   which time* rather than *how the traffic behaves*. In UNSW-NB15 the attacks come from a small set of lab
   machines, so a model can score highly by memorising addresses, which would not carry over to a real
@@ -110,12 +110,13 @@ See `results/` (one JSON per seed) and `results/RESULTS.md` for the summary tabl
 * Data cleaning: blank `attack_cat` = Normal; `Backdoors` merged into `Backdoor`; stray spaces trimmed;
   hex and `-` ports handled (although ports are dropped in our runs).
 * GOA constants (f=0.5, l=1.5, cMax=1, cMin=0.00004) come from the original GOA reference code, not the Bakro
-  paper. The paper does not say how positions become feature subsets; we use a 0.5 threshold. `w`, the mutation
-  settings, `fstrees=10` and the sampling are our choices.
+  paper. The paper does not say how positions become feature subsets; we use a 0.5 threshold. `w=0.01`, the
+  mutation settings, `fstrees=10` and the sampling are our choices, compared in `results/RESULTS.md`.
 * Smile only applies a tree's seed if it is greater than 1, so `SmileForest` draws seeds from 2 upwards;
   without that, about half the trees were unseeded and results changed from run to run.
 * Comparing with the paper: our numbers are on a sample, after a leakage-free split and without IP/port/time
-  columns, so they are not expected to match the paper's Table 7 exactly.
+  columns, so they are not expected to match the paper exactly. Main result: about 97.3% accuracy on all 41
+  features and on the 14–20 GOA-GA selected features (mean of 3 seeds).
 
 ## AI use
 Parts of this code (the loader, GOA-GA, balancing, model saving, tests and this README) were drafted with
