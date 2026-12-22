@@ -108,6 +108,25 @@ class IngestionTest {
         }
     }
 
+    @Test void checksUtf8IdLimitsBeforeQueuing() throws Exception {
+        List<String> queued = new ArrayList<>();
+        var handler = new IngestionLambda(queued::add);
+        var row = (ObjectNode) Ingestion.JSON.readTree(replay().lines().findFirst().orElseThrow());
+        String runId = "é".repeat(1024);
+        String recordId = "é".repeat(512);
+        row.put("runId", runId).put("recordId", recordId);
+        assertEquals(202, handler.handleRequest(gatewayEvent(row.toString()), null).getStatusCode());
+
+        row.put("runId", runId + "x");
+        assertEquals(400, handler.handleRequest(gatewayEvent(row.toString()), null).getStatusCode());
+        row.put("runId", runId).put("recordId", recordId + "x");
+        assertEquals(400, handler.handleRequest(gatewayEvent(row.toString()), null).getStatusCode());
+        assertEquals(1, queued.size());
+        var accepted = Ingestion.JSON.readTree(queued.get(0));
+        assertEquals(runId, accepted.get("runId").textValue());
+        assertEquals(recordId, accepted.get("recordId").textValue());
+    }
+
     private static int post(HttpClient client, URI uri, String type, String body) throws Exception {
         var request = HttpRequest.newBuilder(uri).header("Content-Type", type)
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
