@@ -1,0 +1,123 @@
+package ids.results;
+
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.*;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/** The worker calls save after prediction. The dashboard service uses get and recent. */
+public final class PredictionStore {
+    static final String BY_TIME = "byStoredAt";
+    private final DynamoDbClient db;
+    private final String table;
+    private final Clock clock;
+
+    public record Result(String runId, String recordId, String modelVersion, String predictedClass,
+                         boolean alert, long storedAtMillis) {}
+    public record Position(String runId, String recordId, long storedAtMillis) {}
+    public record Page(List<Result> results, Position next) {}
+
+    public PredictionStore(DynamoDbClient db, String table) {
+        this(db, table, Clock.systemUTC());
+    }
+
+    PredictionStore(DynamoDbClient db, String table, Clock clock) {
+        this.db = db;
+        this.table = table;
+        this.clock = clock;
+    }
+
+    public Result save(String runId, String recordId, String modelVersion, String predictedClass) {
+        checkKey(runId, 2048, "runId");
+        checkKey(recordId, 1024, "recordId");
+        if (modelVersion == null || modelVersion.isBlank() || predictedClass == null || predictedClass.isBlank()) {
+            throw new IllegalArgumentException("Supply both the model version and its predicted class");
+        }
+        Result result = new Result(runId, recordId, modelVersion, predictedClass,
+                !predictedClass.equalsIgnoreCase("Normal"), clock.millis());
+        var item = Map.of("runId", text(runId), "recordId", text(recordId),
+                "modelVersion", text(modelVersion), "predictedClass", text(predictedClass),
+                "alert", AttributeValue.fromBool(result.alert()), "storedAtMillis", number(result.storedAtMillis()));
+        try {
+            db.putItem(r -> r.tableName(table).item(item).conditionExpression("attribute_not_exists(recordId)")
+                    .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD));
+            return result;
+        } catch (ConditionalCheckFailedException duplicate) {
+            Result previous = decode(duplicate.item());
+            if (previous.modelVersion().equals(modelVersion) && previous.predictedClass().equals(predictedClass)) {
+                return previous;
+            }
+            throw new IllegalStateException("A different prediction already exists for this run and record");
+        }
+    }
+
+    public Optional<Result> get(String runId, String recordId) {
+        checkKey(runId, 2048, "runId");
+        checkKey(recordId, 1024, "recordId");
+        var item = db.getItem(r -> r.tableName(table).consistentRead(true)
+                .key(Map.of("runId", text(runId), "recordId", text(recordId)))).item();
+        return item.isEmpty() ? Optional.empty() : Optional.of(decode(item));
+    }
+
+    public Page recent(String runId, int limit, Position after) {
+        checkKey(runId, 2048, "runId");
+        if (limit < 1 || limit > 100) throw new IllegalArgumentException("limit must be between 1 and 100");
+        var request = QueryRequest.builder().tableName(table).indexName(BY_TIME)
+                .keyConditionExpression("runId = :run").expressionAttributeValues(Map.of(":run", text(runId)))
+                .consistentRead(true).scanIndexForward(false).limit(limit);
+        if (after != null) {
+            if (!runId.equals(after.runId())) throw new IllegalArgumentException("Cursor belongs to another run");
+            checkKey(after.recordId(), 1024, "cursor recordId");
+            request.exclusiveStartKey(Map.of("runId", text(runId), "recordId", text(after.recordId()),
+                    "storedAtMillis", number(after.storedAtMillis())));
+        }
+        var reply = db.query(request.build());
+        var key = reply.lastEvaluatedKey();
+        Position next = key.isEmpty() ? null : new Position(key.get("runId").s(), key.get("recordId").s(),
+                Long.parseLong(key.get("storedAtMillis").n()));
+        return new Page(reply.items().stream().map(PredictionStore::decode).toList(), next);
+    }
+
+    private static Result decode(Map<String, AttributeValue> row) {
+        return new Result(row.get("runId").s(), row.get("recordId").s(), row.get("modelVersion").s(),
+                row.get("predictedClass").s(), row.get("alert").bool(), Long.parseLong(row.get("storedAtMillis").n()));
+    }
+
+    private static void checkKey(String value, int maxBytes, String name) {
+        if (value == null || value.isBlank() || value.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
+            throw new IllegalArgumentException(name + " must be non-blank and fit within " + maxBytes + " UTF-8 bytes");
+        }
+    }
+
+    private static AttributeValue text(String value) { return AttributeValue.fromS(value); }
+    private static AttributeValue number(long value) { return AttributeValue.fromN(Long.toString(value)); }
+
+    static void createTable(DynamoDbClient db, String table) {
+        var runKey = KeySchemaElement.builder().attributeName("runId").keyType(KeyType.HASH).build();
+        var recordKey = KeySchemaElement.builder().attributeName("recordId").keyType(KeyType.RANGE).build();
+        var timeKey = KeySchemaElement.builder().attributeName("storedAtMillis").keyType(KeyType.RANGE).build();
+        var byTime = LocalSecondaryIndex.builder().indexName(BY_TIME).keySchema(runKey, timeKey)
+                .projection(p -> p.projectionType(ProjectionType.ALL)).build();
+        try {
+            db.createTable(r -> r.tableName(table).billingMode(BillingMode.PAY_PER_REQUEST)
+                    .keySchema(runKey, recordKey)
+                    .attributeDefinitions(attribute("runId", ScalarAttributeType.S), attribute("recordId", ScalarAttributeType.S),
+                            attribute("storedAtMillis", ScalarAttributeType.N))
+                    .localSecondaryIndexes(byTime));
+        } catch (ResourceInUseException exists) {
+            // Reopening the same local table preserves earlier runs.
+        }
+        try (var waiter = db.waiter()) {
+            waiter.waitUntilTableExists(r -> r.tableName(table)).matched().exception()
+                    .ifPresent(error -> { throw new IllegalStateException("Table is unavailable", error); });
+        }
+    }
+
+    private static AttributeDefinition attribute(String name, ScalarAttributeType type) {
+        return AttributeDefinition.builder().attributeName(name).attributeType(type).build();
+    }
+}
