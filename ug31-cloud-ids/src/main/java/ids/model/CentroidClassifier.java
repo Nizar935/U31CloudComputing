@@ -2,6 +2,7 @@ package ids.model;
 
 /** Nearest-centroid stand-in. Only for smoke-testing the pipeline without an ML library. NOT the project's model. */
 public final class CentroidClassifier implements Classifier {
+    private static final long serialVersionUID = 1L;
     private double[][] centroids;
     private boolean[] present;
 

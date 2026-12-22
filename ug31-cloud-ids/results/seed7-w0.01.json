@@ -1,0 +1,172 @@
+{
+  "started": "2026-12-21T03:19:11",
+  "data": "UNSW-NB15 raw files: ../data",
+  "sample": 0.050000,
+  "minclass": 2000,
+  "model": "smile",
+  "trees": 35,
+  "fstrees": 10,
+  "seed": 7,
+  "records": 135623,
+  "features": 41,
+  "classes": ["Normal", "Generic", "Exploits", "Fuzzers", "DoS", "Reconnaissance", "Analysis", "Backdoor", "Shellcode", "Worms"],
+  "dropped": ["Ltime", "Stime", "dsport", "dstip", "sport", "srcip"],
+  "fit": 81371,
+  "validation": 20344,
+  "test": 33908,
+  "countsBeforeBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 906, 104],
+  "countsAfterBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 3078, 3023],
+  "agents": 15,
+  "iterations": 30,
+  "w": 0.010000,
+  "goaGaSeconds": 19.998050,
+  "goaGaTrainings": 36,
+  "goaGaCacheHits": 880,
+  "bestValidationFitness": 0.950209,
+  "selectedFeatures": ["state", "dur", "dbytes", "sloss", "dloss", "Dload", "dwin", "smeansz", "trans_depth", "Djit", "Sintpkt", "ackdat", "is_sm_ips_ports", "ct_srv_src", "ct_dst_sport_ltm", "ct_dst_src_ltm"],
+  "testAllFeatures": {
+    "features": 41,
+    "accuracy": 0.944025,
+    "weightedPrecision": 0.947514,
+    "weightedRecall": 0.944025,
+    "weightedF1": 0.944871,
+    "macroFalseAlarmRate": 0.008347,
+    "trainSeconds": 2.576306,
+    "predictSeconds": 0.054718,
+    "perClass": {
+      "Normal": {
+        "precision": 0.992727,
+        "recall": 0.994087,
+        "f1": 0.993406,
+        "falseAlarmRate": 0.032723
+      },
+      "Generic": {
+        "precision": 0.998861,
+        "recall": 0.976244,
+        "f1": 0.987423,
+        "falseAlarmRate": 0.000096
+      },
+      "Exploits": {
+        "precision": 0.654321,
+        "recall": 0.475763,
+        "f1": 0.550936,
+        "falseAlarmRate": 0.004198
+      },
+      "Fuzzers": {
+        "precision": 0.658711,
+        "recall": 0.552000,
+        "f1": 0.600653,
+        "falseAlarmRate": 0.004280
+      },
+      "DoS": {
+        "precision": 0.271242,
+        "recall": 0.332000,
+        "f1": 0.298561,
+        "falseAlarmRate": 0.013350
+      },
+      "Reconnaissance": {
+        "precision": 0.911364,
+        "recall": 0.802000,
+        "f1": 0.853191,
+        "falseAlarmRate": 0.001167
+      },
+      "Analysis": {
+        "precision": 0.264474,
+        "recall": 0.402000,
+        "f1": 0.319048,
+        "falseAlarmRate": 0.016733
+      },
+      "Backdoor": {
+        "precision": 0.325581,
+        "recall": 0.224000,
+        "f1": 0.265403,
+        "falseAlarmRate": 0.006944
+      },
+      "Shellcode": {
+        "precision": 0.806005,
+        "recall": 0.923280,
+        "f1": 0.860666,
+        "falseAlarmRate": 0.002505
+      },
+      "Worms": {
+        "precision": 0.438202,
+        "recall": 0.886364,
+        "f1": 0.586466,
+        "falseAlarmRate": 0.001476
+      }
+    }
+  },
+  "testSelectedFeatures": {
+    "features": 16,
+    "accuracy": 0.942934,
+    "weightedPrecision": 0.945975,
+    "weightedRecall": 0.942934,
+    "weightedF1": 0.943407,
+    "macroFalseAlarmRate": 0.009132,
+    "trainSeconds": 1.611863,
+    "predictSeconds": 0.052974,
+    "perClass": {
+      "Normal": {
+        "precision": 0.990906,
+        "recall": 0.993943,
+        "f1": 0.992422,
+        "falseAlarmRate": 0.040985
+      },
+      "Generic": {
+        "precision": 0.996591,
+        "recall": 0.976615,
+        "f1": 0.986502,
+        "falseAlarmRate": 0.000288
+      },
+      "Exploits": {
+        "precision": 0.682192,
+        "recall": 0.447038,
+        "f1": 0.540130,
+        "falseAlarmRate": 0.003478
+      },
+      "Fuzzers": {
+        "precision": 0.645946,
+        "recall": 0.478000,
+        "f1": 0.549425,
+        "falseAlarmRate": 0.003921
+      },
+      "DoS": {
+        "precision": 0.287319,
+        "recall": 0.358000,
+        "f1": 0.318789,
+        "falseAlarmRate": 0.013290
+      },
+      "Reconnaissance": {
+        "precision": 0.911483,
+        "recall": 0.762000,
+        "f1": 0.830065,
+        "falseAlarmRate": 0.001108
+      },
+      "Analysis": {
+        "precision": 0.305810,
+        "recall": 0.400000,
+        "f1": 0.346620,
+        "falseAlarmRate": 0.013590
+      },
+      "Backdoor": {
+        "precision": 0.321739,
+        "recall": 0.296000,
+        "f1": 0.308333,
+        "falseAlarmRate": 0.009339
+      },
+      "Shellcode": {
+        "precision": 0.723629,
+        "recall": 0.907407,
+        "f1": 0.805164,
+        "falseAlarmRate": 0.003907
+      },
+      "Worms": {
+        "precision": 0.428571,
+        "recall": 0.818182,
+        "f1": 0.562500,
+        "falseAlarmRate": 0.001417
+      }
+    }
+  },
+  "finished": "2026-12-21T03:19:42"
+}

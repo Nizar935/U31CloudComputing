@@ -24,6 +24,6 @@ public final class Synthetic {
         }
         String[] names = new String[d];
         for (int f = 0; f < d; f++) names[f] = (f < informative ? "info_" : "noise_") + f;
-        return new Dataset(x, y, names, new String[]{"normal", "attack_a", "attack_b", "attack_c"});
+        return new Dataset(x, y, names, new String[]{"normal", "attack_a", "attack_b", "attack_c"}, Schema.numeric(names));
     }
 }
