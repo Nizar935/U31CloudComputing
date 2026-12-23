@@ -36,3 +36,17 @@ The local run needs no AWS account. For the AWS version I added a Java Lambda ha
 - The worker reads the JSON message body and keeps the original run ID and record ID with its prediction.
 
 The Maven tests exercise both paths on the laptop. The SQS test uses a local stand-in, so the team still needs to run a send against its deployed queue.
+
+## Worker and dashboard settings
+
+The worker passes the message’s `features` map to `IdsModel.predict`. It saves the original `runId` and `recordId`, the model version and the returned class with `PredictionStore.save`. A successful save (including an identical retry) is the point where the worker can acknowledge the message. A conflicting result or failed write needs to go through the queue retry policy.
+
+| Component | What we need in the team deployment |
+| --- | --- |
+| Results table | DynamoDB string partition key `runId` and string sort key `recordId`. Create the local secondary index `byStoredAt` with partition key `runId`, numeric sort key `storedAtMillis` and projection `ALL`. |
+| Worker | The worker task role needs `dynamodb:PutItem` on the table. Use a different run ID for each model so their results can be compared. |
+| Dashboard service | Package `results-api/pom.xml` and run `java -jar results-api.jar serve 8081`. Set `RESULTS_BACKEND=aws`, `RESULTS_TABLE` to the team table and `RESULTS_BIND_HOST=0.0.0.0` inside the container. Use the team region and an ECS task role. |
+| Dashboard reads | `dynamodb:GetItem` for one result, `dynamodb:Query` on the time index for a run, and `dynamodb:Scan` on the table for the run picker. Browsing reads up to 100 records at a time. Live updates query only the selected run. |
+| Load balancer | Forward to port 8081. `GET /health` checks that the service is responding. Open a known run to check the table connection too. Keep analyst access restricted to the team. |
+
+The current sender posts plain JSON. We’ll need the endpoint and its access method before sending to AWS. If the team chooses IAM on API Gateway, the sender will need SigV4 request signing.

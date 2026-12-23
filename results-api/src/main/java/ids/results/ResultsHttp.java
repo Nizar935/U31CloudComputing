@@ -46,6 +46,14 @@ final class ResultsHttp {
 
     private static void handle(HttpExchange exchange, PredictionStore store) throws IOException {
         var uri = exchange.getRequestURI();
+        if ("/health".equals(uri.getRawPath()) && "GET".equals(exchange.getRequestMethod())) {
+            respond(exchange, 200, Map.of("status", "up"));
+            return;
+        }
+        if (uri.getRawPath().equals("/") || uri.getRawPath().equals("/dashboard.css")) {
+            Dashboard.handle(exchange, store);
+            return;
+        }
         String[] path = uri.getRawPath().split("/", -1);
         if ((path.length != 4 && path.length != 5) || !"runs".equals(path[1]) || !"results".equals(path[3])) {
             respond(exchange, 404, Map.of("error", "Unknown path"));
@@ -80,12 +88,15 @@ final class ResultsHttp {
             throw new IllegalArgumentException("limit must be between 1 and 100");
         }
         var page = store.recent(runId, limit, parseCursor(params.get("cursor")));
-        String next = page.next() == null ? null : Base64.getUrlEncoder().withoutPadding()
-                .encodeToString(JSON.writeValueAsBytes(page.next()));
-        respond(exchange, 200, new Listing(page.results(), next));
+        respond(exchange, 200, new Listing(page.results(), encodeCursor(page.next())));
     }
 
-    private static PredictionStore.Position parseCursor(String cursor) {
+    static String encodeCursor(PredictionStore.Position position) throws IOException {
+        return position == null ? null : Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(JSON.writeValueAsBytes(position));
+    }
+
+    static PredictionStore.Position parseCursor(String cursor) {
         if (cursor == null) return null;
         try {
             var position = JSON.readValue(Base64.getUrlDecoder().decode(cursor), PredictionStore.Position.class);

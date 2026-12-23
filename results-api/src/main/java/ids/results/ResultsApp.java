@@ -35,6 +35,19 @@ public final class ResultsApp {
                     var result = store.save(args[1], args[2], args[3], args[4]);
                     System.out.println(ResultsHttp.JSON.writeValueAsString(result));
                 }
+                case "check-run" -> {
+                    if (args.length != 4) throw usage();
+                    int expected = Integer.parseInt(args[3]);
+                    if (!checkRun(store, args[1], args[2], expected)) {
+                        throw new IllegalStateException("Stored record IDs do not match the replay");
+                    }
+                }
+                case "compare-runs" -> {
+                    if (args.length != 5) throw usage();
+                    int expected = Integer.parseInt(args[4]);
+                    ReplayReport.compare(ReplayReport.read(store, args[1], args[3], expected),
+                            ReplayReport.read(store, args[2], args[3], expected));
+                }
                 case "serve" -> {
                     if (args.length > 2) throw usage();
                     int port = args.length == 2 ? Integer.parseInt(args[1]) : 8081;
@@ -50,6 +63,12 @@ public final class ResultsApp {
         }
     }
 
+    static boolean checkRun(PredictionStore store, String run, String filename, int expected) {
+        var report = ReplayReport.read(store, run, filename, expected);
+        report.printCounts();
+        return report.complete();
+    }
+
     static DynamoDbClient localClient(String url) {
         URI endpoint = URI.create(url);
         if (!"http".equals(endpoint.getScheme()) || endpoint.getHost() == null
@@ -62,6 +81,6 @@ public final class ResultsApp {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Use init-local, serve [port], or save <runId> <recordId> <modelVersion> <predictedClass>");
+        return new IllegalArgumentException("Use init-local, serve [port], save <runId> <recordId> <modelVersion> <predictedClass>, check-run <runId> <csv-filename> <records-sent>, or compare-runs <baseline-run> <selected-run> <csv-filename> <records-sent>");
     }
 }

@@ -54,9 +54,14 @@ final class Ingestion {
         } catch (IOException e) {
             return error(400, "Invalid JSON");
         }
-        if (record == null || !record.isObject() || record.size() != 3
-                || !isId(record.path("runId")) || !isId(record.path("recordId"))) {
-            return error(400, "Send runId, recordId and features; both IDs must be non-blank strings");
+        if (record == null || !record.isObject() || record.size() != 3) {
+            return error(400, "Send runId, recordId and features");
+        }
+        if (!isId(record.path("runId"), 2048)) {
+            return error(400, "runId must be a non-blank string of at most 2048 UTF-8 bytes");
+        }
+        if (!isId(record.path("recordId"), 1024)) {
+            return error(400, "recordId must be a non-blank string of at most 1024 UTF-8 bytes");
         }
         JsonNode features = record.path("features");
         if (!features.isObject() || features.size() != FEATURES.size()) {
@@ -78,8 +83,9 @@ final class Ingestion {
         return new Reply(202, receipt.toString());
     }
 
-    private static boolean isId(JsonNode value) {
-        return value.isTextual() && !value.textValue().isBlank();
+    private static boolean isId(JsonNode value, int maxBytes) {
+        return value.isTextual() && !value.textValue().isBlank()
+                && value.textValue().getBytes(StandardCharsets.UTF_8).length <= maxBytes;
     }
 
     private static Set<String> loadFeatures() {

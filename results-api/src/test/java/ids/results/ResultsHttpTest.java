@@ -10,6 +10,35 @@ import java.net.http.HttpResponse;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResultsHttpTest {
+    @Test void reportsStoreOutageAndKeepsServiceHealthIndependent() throws Exception {
+        try (var db = ResultsApp.localClient("http://127.0.0.1:1")) {
+            var server = ResultsHttp.start(new PredictionStore(db, "unused"), 0);
+            try {
+                String base = "http://127.0.0.1:" + server.getAddress().getPort();
+                var client = HttpClient.newHttpClient();
+                var home = client.send(HttpRequest.newBuilder(URI.create(base)).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(503, home.statusCode());
+                assertTrue(home.body().contains("Record ID (optional)"));
+                var health = client.send(HttpRequest.newBuilder(URI.create(base + "/health")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, health.statusCode());
+                assertEquals("up", ResultsHttp.JSON.readTree(health.body()).get("status").asText());
+                var css = client.send(HttpRequest.newBuilder(URI.create(base + "/dashboard.css")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, css.statusCode());
+                assertTrue(css.headers().firstValue("Content-Type").orElseThrow().startsWith("text/css"));
+                var failed = client.send(HttpRequest.newBuilder(URI.create(base + "/?run=offline")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                assertEquals(503, failed.statusCode());
+                assertTrue(failed.body().contains("Unable to show results"));
+                assertFalse(failed.body().contains("No predictions stored"));
+            } finally {
+                server.stop(0);
+            }
+        }
+    }
+
     @Test void invalidRequestsDoNotRequireDatabaseAccess() throws Exception {
         try (var db = ResultsApp.localClient("http://127.0.0.1:1")) {
             var server = ResultsHttp.start(new PredictionStore(db, "unused"), 0);

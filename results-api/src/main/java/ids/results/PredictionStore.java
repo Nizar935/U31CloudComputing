@@ -5,6 +5,7 @@ import software.amazon.awssdk.services.dynamodb.model.*;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,6 +21,21 @@ public final class PredictionStore {
                          boolean alert, long storedAtMillis) {}
     public record Position(String runId, String recordId, long storedAtMillis) {}
     public record Page(List<Result> results, Position next) {}
+    record RunKey(String run, String record) {}
+    record RunPage(List<String> runs, RunKey next) {}
+
+    RunPage browseRuns(RunKey after) {
+        var request = ScanRequest.builder().tableName(table).projectionExpression("runId").limit(100);
+        if (after != null) {
+            checkKey(after.run(), 2048, "runId");
+            checkKey(after.record(), 1024, "recordId");
+            request.exclusiveStartKey(Map.of("runId", text(after.run()), "recordId", text(after.record())));
+        }
+        var reply = db.scan(request.build());
+        var key = reply.lastEvaluatedKey();
+        var runs = reply.items().stream().map(item -> item.get("runId").s()).distinct().sorted().toList();
+        return new RunPage(runs, key.isEmpty() ? null : new RunKey(key.get("runId").s(), key.get("recordId").s()));
+    }
 
     public PredictionStore(DynamoDbClient db, String table) {
         this(db, table, Clock.systemUTC());
@@ -32,6 +48,10 @@ public final class PredictionStore {
     }
 
     public Result save(String runId, String recordId, String modelVersion, String predictedClass) {
+        return save(runId, recordId, modelVersion, predictedClass, null);
+    }
+
+    Result save(String runId, String recordId, String modelVersion, String predictedClass, Long queuedAtMillis) {
         checkKey(runId, 2048, "runId");
         checkKey(recordId, 1024, "recordId");
         if (modelVersion == null || modelVersion.isBlank() || predictedClass == null || predictedClass.isBlank()) {
@@ -39,9 +59,13 @@ public final class PredictionStore {
         }
         Result result = new Result(runId, recordId, modelVersion, predictedClass,
                 !predictedClass.equalsIgnoreCase("Normal"), clock.millis());
-        var item = Map.of("runId", text(runId), "recordId", text(recordId),
+        var item = new HashMap<>(Map.of("runId", text(runId), "recordId", text(recordId),
                 "modelVersion", text(modelVersion), "predictedClass", text(predictedClass),
-                "alert", AttributeValue.fromBool(result.alert()), "storedAtMillis", number(result.storedAtMillis()));
+                "alert", AttributeValue.fromBool(result.alert()), "storedAtMillis", number(result.storedAtMillis())));
+        if (queuedAtMillis != null) {
+            item.put("queuedAtMillis", number(queuedAtMillis));
+            item.put("latencyMs", number(result.storedAtMillis() - queuedAtMillis));
+        }
         try {
             db.putItem(r -> r.tableName(table).item(item).conditionExpression("attribute_not_exists(recordId)")
                     .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD));
@@ -53,6 +77,14 @@ public final class PredictionStore {
             }
             throw new IllegalStateException("A different prediction already exists for this run and record");
         }
+    }
+
+    Iterable<Map<String, AttributeValue>> reportRows(String runId) {
+        checkKey(runId, 2048, "runId");
+        return db.queryPaginator(r -> r.tableName(table).indexName(BY_TIME).keyConditionExpression("runId = :run")
+                .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true).limit(100)
+                .expressionAttributeNames(Map.of("#flag", "alert"))
+                .projectionExpression("recordId, modelVersion, #flag, queuedAtMillis, storedAtMillis, latencyMs")).items();
     }
 
     public Optional<Result> get(String runId, String recordId) {
