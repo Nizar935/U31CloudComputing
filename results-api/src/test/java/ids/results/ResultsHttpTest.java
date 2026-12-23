@@ -19,7 +19,7 @@ class ResultsHttpTest {
                 var home = client.send(HttpRequest.newBuilder(URI.create(base)).GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 assertEquals(503, home.statusCode());
-                assertTrue(home.body().contains("Find a run by ID"));
+                assertTrue(home.body().contains("Record ID (optional)"));
                 var health = client.send(HttpRequest.newBuilder(URI.create(base + "/health")).GET().build(),
                         HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, health.statusCode());

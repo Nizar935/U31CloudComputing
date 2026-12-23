@@ -11,19 +11,24 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
 final class Dashboard {
     private static final int PAGE_SIZE = 25;
+    private static final List<String> STATUSES = List.of("all", "flagged", "unflagged");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
             .withZone(ZoneOffset.UTC);
-    private static final String RUN_FORM = """
-            <form class="run-search" action="/" method="get" role="search"><label for="run">Find a run by ID</label><div class="input-row">
-            <input id="run" name="run" type="search" placeholder="Enter run ID" required>
-            <button type="submit">Open run</button></div></form>
-            """;
+    private static String lookup(String run, String record) {
+        return """
+                <form id="lookup" class="id-lookup" action="/" method="get" role="search">
+                <label>Run ID<input name="run" value="%s" required></label>
+                <label>Record ID (optional)<input name="record" value="%s"></label>
+                <button type="submit">Look up</button></form>
+                """.formatted(escape(run), escape(record));
+    }
 
     static void handle(HttpExchange exchange, PredictionStore store) throws IOException {
         if (!exchange.getRequestMethod().equals("GET")) {
@@ -50,25 +55,40 @@ final class Dashboard {
             if (args.containsKey("afterRun") || args.containsKey("afterRecord")) throw new IllegalArgumentException("Invalid run listing address.");
             if (run == null || run.isBlank()) throw new IllegalArgumentException("Enter a run ID.");
             String latest = "/?run=" + encode(run);
+            String record = args.getOrDefault("record", "");
             boolean live = "1".equals(args.get("live"));
             String cursor = args.get("cursor");
             if (args.containsKey("live") && (!live || cursor != null)) {
                 throw new IllegalArgumentException("Auto-refresh is available on the latest page.");
             }
             if (cursor != null && cursor.isBlank()) throw new IllegalArgumentException("Invalid results cursor.");
-            retry = latest + (live ? "&live=1" : cursor == null ? "" : "&cursor=" + encode(cursor));
-            var results = store.recent(run, PAGE_SIZE, ResultsHttp.parseCursor(cursor));
-            page(exchange, 200, live, view(run, latest, retry, results, live, cursor != null));
+            String status = args.getOrDefault("status", "all");
+            if (!STATUSES.contains(status)) throw new IllegalArgumentException("Unknown prediction status.");
+            String position = live ? "&live=1" : cursor == null ? "" : "&cursor=" + encode(cursor);
+            retry = filterUrl(latest, status) + position;
+            var after = ResultsHttp.parseCursor(cursor);
+            if (!record.isEmpty()) {
+                String back = link(retry, "← Back to predictions");
+                retry = recordUrl(retry, record);
+                var found = store.get(run, record);
+                String body = back + lookup(run, record) + found.map(Dashboard::recordDetails).orElse(
+                        "<p class=\"panel empty\">No stored prediction for this record ID in this replay.</p>");
+                page(exchange, found.isPresent() ? 200 : 404, false, body);
+                return;
+            }
+            var results = store.recent(run, PAGE_SIZE, after);
+            page(exchange, 200, live, view(run, latest, position, results, live, cursor != null, status));
         } catch (IllegalArgumentException e) {
             page(exchange, 400, false, notice(e.getMessage(), "/"));
         } catch (SdkException e) {
             System.err.println("Dashboard lookup failed: " + e.getClass().getSimpleName());
-            page(exchange, 503, false, RUN_FORM + notice("Couldn’t read the results store.", retry));
+            page(exchange, 503, false, lookup("", "") + notice("Couldn’t read the results store.", retry));
         }
     }
 
     private static String browse(PredictionStore.RunPage page, boolean continued) {
-        StringBuilder html = new StringBuilder(RUN_FORM).append("<section class=\"panel lookup\"><h2>Stored runs</h2>");
+        StringBuilder html = new StringBuilder(lookup("", "")).append("<section class=\"panel lookup\"><h2>Traffic replays</h2>")
+                .append("<p>A replay is one batch of traffic sent through the detector. Choose its name to see which records the model flagged.</p>");
         if (page.runs().isEmpty()) {
             html.append("<p>").append(continued ? "End of the run list." : "No runs stored yet. Runs appear after their first prediction is saved.").append("</p>");
         } else {
@@ -80,19 +100,36 @@ final class Dashboard {
             html.append("<p>Showing runs found in this batch of records.</p>").append(link("/?afterRun=" + encode(page.next().run())
                     + "&afterRecord=" + encode(page.next().record()), "Browse next batch"));
         }
-        if (continued) html.append(link("/", "Back to first batch"));
+        if (continued) html.append(link("/", "← Back to first batch"));
         return html.append("</section>").toString();
     }
 
-    private static String view(String run, String latest, String current, PredictionStore.Page page,
-                               boolean live, boolean older) throws IOException {
+    private static String recordUrl(String runUrl, String id) {
+        return runUrl + "&record=" + encode(id);
+    }
+
+    private static String recordDetails(PredictionStore.Result row) {
+        return """
+                <section class="panel record-detail"><h2>Stored prediction</h2><dl>
+                <dt>Record ID</dt><dd>%s</dd><dt>Run ID</dt><dd>%s</dd>
+                <dt>Predicted class</dt><dd>%s</dd><dt>Status</dt><dd>%s</dd>
+                <dt>Model version</dt><dd>%s</dd><dt>Saved (UTC)</dt><dd>%s</dd></dl></section>
+                """.formatted(escape(row.recordId()), escape(row.runId()), escape(row.predictedClass()),
+                        row.alert() ? "Flagged" : "Unflagged", escape(row.modelVersion()),
+                        TIME.format(Instant.ofEpochMilli(row.storedAtMillis())));
+    }
+
+    private static String view(String run, String runUrl, String position, PredictionStore.Page page,
+                               boolean live, boolean older, String status) throws IOException {
         var rows = page.results();
+        String latest = filterUrl(runUrl, status);
+        String current = latest + position;
         long flagged = rows.stream().filter(PredictionStore.Result::alert).count();
         String refreshTime = TIME.format(Instant.now());
         StringBuilder html = new StringBuilder();
-        if (!live) html.append(RUN_FORM);
-        html.append("<section class=\"run-heading\"><div><span class=\"label\">Replay run</span><h2>")
-                .append(escape(run)).append("</h2></div>").append(link("/", "Browse runs")).append("</section>");
+        html.append(live ? link(latest + "#lookup", "Pause to look up an ID") : lookup(run, ""));
+        html.append("<section class=\"run-heading\"><div>").append(link("/", "← All replays"))
+                .append("<span class=\"label\">Traffic replay</span><h2>").append(escape(run)).append("</h2></div></section>");
         html.append("<dl class=\"metrics\" aria-label=\"Counts on this page\">")
                 .append(metric("Records on this page", rows.size(), ""))
                 .append(metric("Flagged on this page", flagged, "flag"))
@@ -102,37 +139,68 @@ final class Dashboard {
             for (var row : rows) classes.merge(row.predictedClass(), 1, Integer::sum);
             html.append("<section class=\"panel breakdown\"><h2>Predicted classes on this page</h2><ul>");
             classes.forEach((name, count) -> html.append("<li>").append(escape(name)).append(" <strong>").append(count).append("</strong></li>"));
-            html.append("</ul></section>");
+            html.append("</ul>");
+            if (!status.equals("unflagged")) {
+                rows.stream().filter(PredictionStore.Result::alert).findFirst().ifPresent(row ->
+                        html.append("<p class=\"recent-flag\">Most recent flag on this page · <strong>")
+                                .append(escape(row.predictedClass())).append("</strong> · <a href=\"")
+                                .append(escape(recordUrl(current, row.recordId()))).append("\">")
+                                .append(escape(row.recordId())).append("</a></p>"));
+            }
+            html.append("</section>");
         }
         html.append("<section class=\"panel\"><div class=\"table-head\"><div><h2>")
                 .append(older ? "Earlier predictions" : "Latest predictions")
                 .append("</h2><p>Updated ").append(refreshTime).append(" UTC</p></div><div class=\"actions\">")
                 .append(link(current, "Refresh"));
-        if (!older) html.append(link(live ? latest : latest + "&live=1", live ? "Pause live updates · 10s" : "Start live updates · 10s"));
+        if (!older) {
+            if (live) html.append("<a class=\"button live-on\" href=\"").append(escape(latest)).append("\">Pause live updates · 10s</a>");
+            else html.append(link(latest + "&live=1", "Start live updates · 10s"));
+        }
         html.append("</div></div>");
+        html.append("<nav class=\"status-filter\" aria-label=\"Filter predictions on this page\"><span>Show on this page</span>");
+        for (String option : STATUSES) {
+            html.append("<a class=\"").append(option.equals("flagged") ? "button flagged-filter" : "button")
+                    .append("\" href=\"").append(escape(filterUrl(runUrl, option) + position)).append("\"");
+            if (option.equals(status)) html.append(" aria-current=\"page\"");
+            html.append(">").append(Character.toUpperCase(option.charAt(0))).append(option.substring(1)).append("</a>");
+        }
+        html.append("</nav>");
+        var visible = rows.stream().filter(row -> status.equals("all") || row.alert() == status.equals("flagged")).toList();
         if (rows.isEmpty()) {
             html.append("<p class=\"empty\">").append(older ? "No more predictions on this page." :
                     "No predictions stored for this run yet. Check the run ID or refresh after the worker saves a result.")
                     .append("</p>");
+        } else if (visible.isEmpty()) {
+            html.append("<p class=\"empty\">No ").append(status).append(" predictions on this page.</p>");
         } else {
             html.append("""
                     <div class="table-scroll" tabindex="0" role="region" aria-label="Stored predictions">
                     <table><thead><tr><th>Record ID</th><th>Prediction</th><th>Status</th><th>Model version</th>
-                    <th>Stored (UTC)</th></tr></thead><tbody>
+                    <th>Stored (UTC)</th><th scope="col">Details</th></tr></thead><tbody>
                     """);
-            for (var row : rows) {
-                html.append("<tr><td class=\"id\">").append(escape(row.recordId())).append("</td><td>")
+            for (var row : visible) {
+                String href = escape(recordUrl(current, row.recordId()));
+                String id = escape(row.recordId());
+                html.append("<tr><td class=\"id\"><a href=\"").append(href).append("\">").append(id).append("</a></td><td>")
                         .append(escape(row.predictedClass())).append("</td><td>")
                         .append(row.alert() ? "<span class=\"pill alert\">Flagged</span>" : "<span class=\"pill ok\">Normal</span>")
                         .append("</td><td>").append(escape(row.modelVersion())).append("</td><td class=\"time\">")
-                        .append(TIME.format(Instant.ofEpochMilli(row.storedAtMillis()))).append("</td></tr>");
+                        .append(TIME.format(Instant.ofEpochMilli(row.storedAtMillis())))
+                        .append("</td><td><a class=\"button record-link\" href=\"").append(href)
+                        .append("\" aria-label=\"Details for ").append(id).append("\">Details</a></td></tr>");
             }
             html.append("</tbody></table></div>");
         }
         html.append("</section><nav aria-label=\"Results pages\" class=\"pages\">");
         if (older) html.append(link(latest, "Back to latest"));
         if (page.next() != null) html.append(link(latest + "&cursor=" + encode(ResultsHttp.encodeCursor(page.next())), "Older results"));
-        return html.append("</nav>").toString();
+        html.append("</nav>");
+        return html.toString();
+    }
+
+    private static String filterUrl(String runUrl, String status) {
+        return status.equals("all") ? runUrl : runUrl + "&status=" + status;
     }
 
     private static String metric(String label, long count, String style) {
@@ -160,7 +228,7 @@ final class Dashboard {
         if (query == null || query.isEmpty()) return args;
         for (String part : query.split("&", -1)) {
             var pair = part.split("=", 2);
-            if (pair.length != 2 || !Set.of("run", "cursor", "live", "afterRun", "afterRecord").contains(pair[0])
+            if (pair.length != 2 || !Set.of("run", "record", "cursor", "live", "status", "afterRun", "afterRecord").contains(pair[0])
                     || args.putIfAbsent(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8)) != null) {
                 throw new IllegalArgumentException("Invalid dashboard address.");
             }

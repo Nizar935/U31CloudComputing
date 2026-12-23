@@ -104,7 +104,7 @@ class ResultsIntegrationTest {
         String run = "dashboard + test";
         for (int i = 1; i <= 26; i++) {
             var clock = Clock.fixed(Instant.ofEpochMilli(i), ZoneOffset.UTC);
-            new PredictionStore(db, TABLE, clock).save(run, "flow:" + i, "forest<v1>", i == 26 ? "Generic" : "Normal");
+            new PredictionStore(db, TABLE, clock).save(run, "flow:" + i, "forest<v1>", i == 25 ? "Generic" : "Normal");
         }
         var server = ResultsHttp.start(store, 0);
         try {
@@ -118,6 +118,25 @@ class ResultsIntegrationTest {
             assertTrue(html.contains("Normal on this page</dt><dd>24</dd>"));
             assertTrue(html.contains("flow:26") && html.contains("Generic") && html.contains("forest&lt;v1&gt;"));
             assertTrue(html.contains("Generic <strong>1</strong>"));
+            assertTrue(html.contains("Most recent flag on this page · <strong>Generic</strong>"));
+            assertTrue(html.contains("class=\"button live-on\""));
+            String runUrl = "/?run=dashboard+%2B+test";
+            assertTrue(html.contains("href=\"" + runUrl + "&amp;status=flagged&amp;live=1\""));
+            var filtered = get(base + runUrl + "&status=flagged&live=1");
+            assertEquals(200, filtered.statusCode());
+            assertTrue(filtered.body().contains("aria-current=\"page\">Flagged</a>"));
+            assertTrue(filtered.body().contains("aria-label=\"Details for flow:25\""));
+            assertFalse(filtered.body().contains("aria-label=\"Details for flow:26\""));
+            assertTrue(filtered.body().contains("http-equiv=\"refresh\""));
+            var normal = get(base + runUrl + "&status=unflagged");
+            assertTrue(normal.body().contains("aria-label=\"Details for flow:26\""));
+            assertFalse(normal.body().contains("aria-label=\"Details for flow:25\""));
+            assertEquals(400, get(base + runUrl + "&status=other").statusCode());
+            var olderFlagged = java.util.regex.Pattern.compile("href=\"([^\"]+)\"[^>]*>Older results").matcher(filtered.body());
+            assertTrue(olderFlagged.find());
+            var noMatch = get(base + olderFlagged.group(1).replace("&amp;", "&"));
+            assertTrue(noMatch.body().contains("No flagged predictions on this page."));
+            assertTrue(noMatch.body().contains("href=\"" + runUrl + "&amp;status=flagged\">Back to latest"));
             assertTrue(html.contains("Pause live updates"));
             var home = get(base + "/");
             assertEquals(200, home.statusCode());
@@ -129,18 +148,35 @@ class ResultsIntegrationTest {
                 assertEquals(200, home.statusCode());
             }
             var selected = get(base + "/?run=dashboard+%2B+test");
-            assertTrue(selected.body().contains("Find a run by ID"));
+            assertTrue(selected.body().indexOf("name=\"record\"") > 0);
+            assertTrue(selected.body().indexOf("name=\"record\"") < selected.body().indexOf("Traffic replay"));
+            assertFalse(selected.body().contains("class=\"button live-on\""));
+            var oldRecord = get(base + runUrl + "&record=flow%3A1");
+            assertEquals(200, oldRecord.statusCode());
+            assertTrue(oldRecord.body().contains("<dd>flow:1</dd>") && oldRecord.body().contains("forest&lt;v1&gt;"));
+            assertEquals(404, get(base + "/?run=missing-run&record=flow%3A1").statusCode());
+            assertEquals(200, get(base + runUrl + "&record=").statusCode());
+            assertTrue(html.contains("href=\"" + runUrl + "&amp;live=1&amp;record=flow%3A25\""));
+            assertTrue(html.indexOf("Most recent flag on this page") < html.indexOf("Latest predictions"));
             store.save("another-run", "only-in-another-run", "test-model", "DoS");
             assertFalse(get(base + "/?run=dashboard+%2B+test&live=1").body().contains("only-in-another-run"));
             var older = java.util.regex.Pattern.compile("href=\"([^\"]+)\"[^>]*>Older results").matcher(html);
             assertTrue(older.find());
             var next = get(base + older.group(1).replace("&amp;", "&"));
             assertEquals(200, next.statusCode());
-            assertTrue(next.body().contains("flow:1</td>"));
+            var details = java.util.regex.Pattern.compile("class=\"button record-link\" href=\"([^\"]+)\" aria-label=\"Details for flow:1\"").matcher(next.body());
+            assertTrue(details.find());
+            assertTrue(next.body().contains("<a href=\"" + details.group(1) + "\">flow:1</a>"));
+            var opened = get(base + details.group(1).replace("&amp;", "&"));
+            assertEquals(200, opened.statusCode());
+            assertTrue(opened.body().contains("<dd>flow:1</dd>"));
+            assertTrue(opened.body().contains("href=\"" + older.group(1) + "\">← Back to predictions"));
+            assertFalse(next.body().contains("Most recent flag on this page"));
             assertFalse(next.body().contains("http-equiv=\"refresh\""));
             var empty = get(base + "/?run=unused-dashboard-run");
             assertEquals(200, empty.statusCode());
             assertTrue(empty.body().contains("No predictions stored"));
+            assertFalse(empty.body().contains("Most recent flag on this page"));
         } finally {
             server.stop(0);
         }

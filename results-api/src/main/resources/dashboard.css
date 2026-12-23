@@ -64,12 +64,29 @@ tbody tr:hover { background: #f6f9f6; }
 .empty { padding: 22px 24px; border-top: 1px solid #dce4de; }
 .pages { justify-content: flex-end; margin-top: 16px; }
 .notice { border-top-color: #ad5b2e; }
-.run-search { max-width: 600px; margin-bottom: 28px; }
+.id-lookup { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 24px; }
+.id-lookup label { flex: 1 1 180px; }
+.id-lookup input { display: block; width: 100%; margin-top: 4px; }
+.record-detail { padding: 24px; margin-bottom: 18px; overflow-wrap: anywhere; }
+.record-detail dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin-top: 14px; }
+.record-detail dd { font-size: 16px; }
+.recent-flag { margin-top: 16px; border-top: 1px solid #e5ddd5; padding-top: 12px; overflow-wrap: anywhere; }
+.run-heading .label { display: block; margin-top: 14px; }
+main > .button + .id-lookup { margin-top: 16px; }
+.button.live-on { color: #793e16; background: #fff0e1; border-color: #d9a477; }
+.button.live-on:hover { background: #ffe4c9; }
+main > .button + .run-heading { margin-top: 16px; }
+.status-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 24px 16px; font-size: 14px; }
+.status-filter span { margin-right: 6px; }
+.status-filter [aria-current] { background: #19644e; color: white; border-color: #19644e; }
 .lookup { max-width: none; }
 .run-list, .breakdown ul { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; padding: 0; }
 .button { display: inline-flex; align-items: center; min-height: 42px; border: 1px solid #94b3a7; border-radius: 7px; background: #f3f8f5; padding: 8px 14px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; max-width: 100%; }
 .button:hover { background: #e2efe7; border-color: #497a68; }
 .actions { gap: 8px; }
+.button.record-link { min-height: 30px; padding: 3px 10px; font-size: 13px; }
+.status-filter .flagged-filter[aria-current] { color: #713710; background: #ffead7; border-color: #c9824f; }
+.recent-flag strong { display: inline-block; padding: 1px 8px; border-radius: 5px; background: #ffead7; color: #713710; }
 .breakdown { padding: 20px 24px; margin-bottom: 20px; }
 .breakdown li { list-style: none; padding: 5px 12px; color: #314d41; border-left: 3px solid #69a78e; background: #f2f6f3; }
 .breakdown strong { margin-left: 8px; font-variant-numeric: tabular-nums; }
