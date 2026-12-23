@@ -49,8 +49,22 @@ class UnswLoaderTest {
         assertEquals(80, x[0][0]);
         assertEquals(0xcc09, x[1][0], "hex port decoded");
         assertEquals(0, x[2][0], "'-' port becomes 0");
-        assertEquals(0, x[0][1]);   // tcp
-        assertEquals(1, x[1][1]);   // udp
+        assertTrue(Double.isNaN(x[0][1]), "text columns are not numbered while loading");
+        assertEquals("tcp", ds.text()[1][0]);
+        assertNull(ds.text()[0], "numeric columns keep no text");
+    }
+
+    @Test
+    void textIsNumberedFromTheGivenTrainingRowsOnly(@TempDir Path tmp) throws Exception {
+        Dataset ds = UnswLoader.load(makeData(tmp), new UnswLoader.Options("attack_cat", Set.of(), 1.0, 0, 1));
+        int protoCol = Arrays.asList(ds.featureNames()).indexOf("proto");
+        // train on the rows whose proto is tcp only; udp rows then act like unseen test rows
+        java.util.List<Integer> tcp = new java.util.ArrayList<>();
+        for (int r = 0; r < ds.size(); r++) if (ds.text()[protoCol][r].equals("tcp")) tcp.add(r);
+        int[] train = tcp.stream().mapToInt(Integer::intValue).toArray();
+        ds.encodeText(train);
+        for (int r = 0; r < ds.size(); r++)
+            assertEquals(ds.text()[protoCol][r].equals("tcp") ? 0 : -1, ds.x()[r][protoCol], 1e-12);
     }
 
     @Test

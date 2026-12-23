@@ -1,5 +1,5 @@
 {
-  "started": "2026-12-21T03:19:42",
+  "started": "2026-12-23T23:30:10",
   "data": "UNSW-NB15 raw files: ../data",
   "sample": 0.050000,
   "minclass": 2000,
@@ -11,162 +11,163 @@
   "features": 41,
   "classes": ["Normal", "Generic", "Exploits", "Fuzzers", "DoS", "Reconnaissance", "Analysis", "Backdoor", "Shellcode", "Worms"],
   "dropped": ["Ltime", "Stime", "dsport", "dstip", "sport", "srcip"],
+  "textEncodingLearnedFrom": "training rows only (after the split)",
   "fit": 81371,
   "validation": 20344,
   "test": 33908,
   "countsBeforeBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 906, 104],
-  "countsAfterBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 3138, 3005],
+  "countsAfterBalancing": [66562, 6464, 1335, 1200, 1200, 1200, 1200, 1200, 3164, 2989],
   "agents": 15,
   "iterations": 30,
   "w": 0.010000,
-  "goaGaSeconds": 23.362980,
-  "goaGaTrainings": 52,
-  "goaGaCacheHits": 864,
-  "bestValidationFitness": 0.951583,
-  "selectedFeatures": ["proto", "state", "sbytes", "sttl", "service", "Spkts", "Dpkts", "swin", "dmeansz", "trans_depth", "Dintpkt", "ct_flw_http_mthd", "ct_ftp_cmd", "ct_src_dport_ltm", "ct_dst_src_ltm"],
+  "goaGaSeconds": 55.297111,
+  "goaGaTrainings": 86,
+  "goaGaCacheHits": 830,
+  "bestValidationFitness": 0.951086,
+  "selectedFeatures": ["state", "sbytes", "dbytes", "dttl", "service", "Djit", "ct_state_ttl", "ct_flw_http_mthd", "ct_ftp_cmd", "ct_srv_dst", "ct_src_dport_ltm", "ct_dst_sport_ltm"],
   "testAllFeatures": {
     "features": 41,
-    "accuracy": 0.944969,
-    "weightedPrecision": 0.947358,
-    "weightedRecall": 0.944969,
-    "weightedF1": 0.945464,
-    "macroFalseAlarmRate": 0.008240,
-    "trainSeconds": 2.331930,
-    "predictSeconds": 0.054228,
+    "accuracy": 0.945736,
+    "weightedPrecision": 0.948745,
+    "weightedRecall": 0.945736,
+    "weightedF1": 0.946382,
+    "macroFalseAlarmRate": 0.008109,
+    "trainSeconds": 3.457415,
+    "predictSeconds": 0.083029,
     "perClass": {
       "Normal": {
-        "precision": 0.992759,
-        "recall": 0.993618,
-        "f1": 0.993188,
-        "falseAlarmRate": 0.032561
+        "precision": 0.992902,
+        "recall": 0.993654,
+        "f1": 0.993278,
+        "falseAlarmRate": 0.031913
       },
       "Generic": {
-        "precision": 0.996606,
-        "recall": 0.981069,
-        "f1": 0.988777,
-        "falseAlarmRate": 0.000288
+        "precision": 0.997354,
+        "recall": 0.979584,
+        "f1": 0.988390,
+        "falseAlarmRate": 0.000224
       },
       "Exploits": {
-        "precision": 0.620309,
-        "recall": 0.504488,
-        "f1": 0.556436,
-        "falseAlarmRate": 0.005157
+        "precision": 0.632420,
+        "recall": 0.497307,
+        "f1": 0.556784,
+        "falseAlarmRate": 0.004827
       },
       "Fuzzers": {
-        "precision": 0.651282,
-        "recall": 0.508000,
-        "f1": 0.570787,
-        "falseAlarmRate": 0.004071
+        "precision": 0.650990,
+        "recall": 0.526000,
+        "f1": 0.581858,
+        "falseAlarmRate": 0.004221
       },
       "DoS": {
-        "precision": 0.280657,
-        "recall": 0.444000,
-        "f1": 0.343919,
-        "falseAlarmRate": 0.017032
+        "precision": 0.286215,
+        "recall": 0.490000,
+        "f1": 0.361357,
+        "falseAlarmRate": 0.018289
       },
       "Reconnaissance": {
-        "precision": 0.897550,
-        "recall": 0.806000,
-        "f1": 0.849315,
-        "falseAlarmRate": 0.001377
+        "precision": 0.915332,
+        "recall": 0.800000,
+        "f1": 0.853789,
+        "falseAlarmRate": 0.001108
       },
       "Analysis": {
-        "precision": 0.320594,
-        "recall": 0.302000,
-        "f1": 0.311020,
-        "falseAlarmRate": 0.009579
+        "precision": 0.337130,
+        "recall": 0.296000,
+        "f1": 0.315229,
+        "falseAlarmRate": 0.008710
       },
       "Backdoor": {
-        "precision": 0.315914,
-        "recall": 0.266000,
-        "f1": 0.288817,
-        "falseAlarmRate": 0.008621
+        "precision": 0.342169,
+        "recall": 0.284000,
+        "f1": 0.310383,
+        "falseAlarmRate": 0.008172
       },
       "Shellcode": {
-        "precision": 0.804444,
+        "precision": 0.809843,
         "recall": 0.957672,
-        "f1": 0.874396,
-        "falseAlarmRate": 0.002625
+        "f1": 0.877576,
+        "falseAlarmRate": 0.002535
       },
       "Worms": {
-        "precision": 0.486111,
-        "recall": 0.795455,
-        "f1": 0.603448,
+        "precision": 0.471429,
+        "recall": 0.750000,
+        "f1": 0.578947,
         "falseAlarmRate": 0.001093
       }
     }
   },
   "testSelectedFeatures": {
-    "features": 15,
-    "accuracy": 0.940810,
-    "weightedPrecision": 0.945740,
-    "weightedRecall": 0.940810,
-    "weightedF1": 0.941388,
-    "macroFalseAlarmRate": 0.008384,
-    "trainSeconds": 1.042257,
-    "predictSeconds": 0.030817,
+    "features": 12,
+    "accuracy": 0.946266,
+    "weightedPrecision": 0.949168,
+    "weightedRecall": 0.946266,
+    "weightedF1": 0.946558,
+    "macroFalseAlarmRate": 0.008173,
+    "trainSeconds": 1.403597,
+    "predictSeconds": 0.048646,
     "perClass": {
       "Normal": {
-        "precision": 0.993507,
-        "recall": 0.993077,
-        "f1": 0.993292,
-        "falseAlarmRate": 0.029159
+        "precision": 0.992577,
+        "recall": 0.993113,
+        "f1": 0.992845,
+        "falseAlarmRate": 0.033371
       },
       "Generic": {
-        "precision": 0.995482,
-        "recall": 0.981440,
-        "f1": 0.988411,
-        "falseAlarmRate": 0.000384
+        "precision": 0.995851,
+        "recall": 0.979955,
+        "f1": 0.987839,
+        "falseAlarmRate": 0.000352
       },
       "Exploits": {
-        "precision": 0.648585,
-        "recall": 0.493716,
-        "f1": 0.560652,
-        "falseAlarmRate": 0.004468
+        "precision": 0.677249,
+        "recall": 0.459605,
+        "f1": 0.547594,
+        "falseAlarmRate": 0.003658
       },
       "Fuzzers": {
-        "precision": 0.633708,
-        "recall": 0.564000,
-        "f1": 0.596825,
-        "falseAlarmRate": 0.004879
+        "precision": 0.662844,
+        "recall": 0.578000,
+        "f1": 0.617521,
+        "falseAlarmRate": 0.004400
       },
       "DoS": {
-        "precision": 0.280105,
-        "recall": 0.428000,
-        "f1": 0.338608,
-        "falseAlarmRate": 0.016463
+        "precision": 0.298089,
+        "recall": 0.468000,
+        "f1": 0.364202,
+        "falseAlarmRate": 0.016493
       },
       "Reconnaissance": {
-        "precision": 0.868613,
-        "recall": 0.476000,
-        "f1": 0.614987,
-        "falseAlarmRate": 0.001078
+        "precision": 0.902715,
+        "recall": 0.798000,
+        "f1": 0.847134,
+        "falseAlarmRate": 0.001287
       },
       "Analysis": {
-        "precision": 0.307282,
-        "recall": 0.346000,
-        "f1": 0.325494,
-        "falseAlarmRate": 0.011674
+        "precision": 0.377315,
+        "recall": 0.326000,
+        "f1": 0.349785,
+        "falseAlarmRate": 0.008052
       },
       "Backdoor": {
-        "precision": 0.356021,
-        "recall": 0.272000,
-        "f1": 0.308390,
-        "falseAlarmRate": 0.007364
+        "precision": 0.408313,
+        "recall": 0.334000,
+        "f1": 0.367437,
+        "falseAlarmRate": 0.007244
       },
       "Shellcode": {
-        "precision": 0.599002,
-        "recall": 0.952381,
-        "f1": 0.735444,
-        "falseAlarmRate": 0.007188
+        "precision": 0.668539,
+        "recall": 0.944444,
+        "f1": 0.782895,
+        "falseAlarmRate": 0.005279
       },
       "Worms": {
-        "precision": 0.473684,
-        "recall": 0.818182,
-        "f1": 0.600000,
-        "falseAlarmRate": 0.001181
+        "precision": 0.406593,
+        "recall": 0.840909,
+        "f1": 0.548148,
+        "falseAlarmRate": 0.001595
       }
     }
   },
-  "finished": "2026-12-21T03:20:16"
+  "finished": "2026-12-23T23:31:21"
 }
