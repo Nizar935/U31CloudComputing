@@ -22,7 +22,7 @@ public final class LocalReceiver {
                 server.getAddress().getPort(), directory.toAbsolutePath());
     }
 
-    static HttpServer start(int port, Path directory) throws IOException {
+    public static HttpServer start(int port, Path directory) throws IOException {
         Ingestion ingestion = new Ingestion(message -> store(directory, message));
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         server.createContext("/", exchange -> handle(exchange, ingestion));

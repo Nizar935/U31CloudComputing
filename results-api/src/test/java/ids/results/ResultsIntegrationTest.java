@@ -100,6 +100,60 @@ class ResultsIntegrationTest {
         }
     }
 
+    @Test void dashboardDisplaysTheRunAndPagesThroughStoredPredictions() throws Exception {
+        String run = "dashboard + test";
+        for (int i = 1; i <= 26; i++) {
+            var clock = Clock.fixed(Instant.ofEpochMilli(i), ZoneOffset.UTC);
+            new PredictionStore(db, TABLE, clock).save(run, "flow:" + i, "forest<v1>", i == 26 ? "Generic" : "Normal");
+        }
+        var server = ResultsHttp.start(store, 0);
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            var live = get(base + "/?run=dashboard+%2B+test&live=1");
+            assertEquals(200, live.statusCode());
+            String html = live.body();
+            assertTrue(html.contains("http-equiv=\"refresh\""));
+            assertTrue(html.contains("Records on this page</dt><dd>25</dd>"));
+            assertTrue(html.contains("Flagged on this page</dt><dd>1</dd>"));
+            assertTrue(html.contains("Normal on this page</dt><dd>24</dd>"));
+            assertTrue(html.contains("flow:26") && html.contains("Generic") && html.contains("forest&lt;v1&gt;"));
+            assertTrue(html.contains("Generic <strong>1</strong>"));
+            assertTrue(html.contains("Pause live updates"));
+            var home = get(base + "/");
+            assertEquals(200, home.statusCode());
+            var nextBatch = java.util.regex.Pattern.compile("href=\"([^\"]+)\"[^>]*>Browse next batch");
+            for (int i = 0; !home.body().contains("href=\"/?run=dashboard+%2B+test\""); i++) {
+                var batch = nextBatch.matcher(home.body());
+                assertTrue(i < 5 && batch.find(), "Stored run missing from the browser");
+                home = get(base + batch.group(1).replace("&amp;", "&"));
+                assertEquals(200, home.statusCode());
+            }
+            var selected = get(base + "/?run=dashboard+%2B+test");
+            assertTrue(selected.body().contains("Find a run by ID"));
+            store.save("another-run", "only-in-another-run", "test-model", "DoS");
+            assertFalse(get(base + "/?run=dashboard+%2B+test&live=1").body().contains("only-in-another-run"));
+            var older = java.util.regex.Pattern.compile("href=\"([^\"]+)\"[^>]*>Older results").matcher(html);
+            assertTrue(older.find());
+            var next = get(base + older.group(1).replace("&amp;", "&"));
+            assertEquals(200, next.statusCode());
+            assertTrue(next.body().contains("flow:1</td>"));
+            assertFalse(next.body().contains("http-equiv=\"refresh\""));
+            var empty = get(base + "/?run=unused-dashboard-run");
+            assertEquals(200, empty.statusCode());
+            assertTrue(empty.body().contains("No predictions stored"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test void checksReplayIdsAcrossPagesAndDetectsSubstitutedRows() {
+        String run = "reconcile";
+        for (int n = 1; n <= 101; n++) store.save(run, "traffic.csv:" + n, "forest", "Normal");
+        assertTrue(ResultsApp.checkRun(store, run, "traffic.csv", 101));
+        store.save(run, "traffic.csv:0102", "forest", "DoS");
+        assertFalse(ResultsApp.checkRun(store, run, "traffic.csv", 102));
+    }
+
     private static HttpResponse<String> get(String url) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());

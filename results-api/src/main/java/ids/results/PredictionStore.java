@@ -20,6 +20,21 @@ public final class PredictionStore {
                          boolean alert, long storedAtMillis) {}
     public record Position(String runId, String recordId, long storedAtMillis) {}
     public record Page(List<Result> results, Position next) {}
+    record RunKey(String run, String record) {}
+    record RunPage(List<String> runs, RunKey next) {}
+
+    RunPage browseRuns(RunKey after) {
+        var request = ScanRequest.builder().tableName(table).projectionExpression("runId").limit(100);
+        if (after != null) {
+            checkKey(after.run(), 2048, "runId");
+            checkKey(after.record(), 1024, "recordId");
+            request.exclusiveStartKey(Map.of("runId", text(after.run()), "recordId", text(after.record())));
+        }
+        var reply = db.scan(request.build());
+        var key = reply.lastEvaluatedKey();
+        var runs = reply.items().stream().map(item -> item.get("runId").s()).distinct().sorted().toList();
+        return new RunPage(runs, key.isEmpty() ? null : new RunKey(key.get("runId").s(), key.get("recordId").s()));
+    }
 
     public PredictionStore(DynamoDbClient db, String table) {
         this(db, table, Clock.systemUTC());
