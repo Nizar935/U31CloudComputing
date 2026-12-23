@@ -8,7 +8,6 @@ import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.util.BitSet;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
@@ -43,6 +42,12 @@ public final class ResultsApp {
                         throw new IllegalStateException("Stored record IDs do not match the replay");
                     }
                 }
+                case "compare-runs" -> {
+                    if (args.length != 5) throw usage();
+                    int expected = Integer.parseInt(args[4]);
+                    ReplayReport.compare(ReplayReport.read(store, args[1], args[3], expected),
+                            ReplayReport.read(store, args[2], args[3], expected));
+                }
                 case "serve" -> {
                     if (args.length > 2) throw usage();
                     int port = args.length == 2 ? Integer.parseInt(args[1]) : 8081;
@@ -59,34 +64,9 @@ public final class ResultsApp {
     }
 
     static boolean checkRun(PredictionStore store, String run, String filename, int expected) {
-        if (filename.isBlank() || expected < 1) throw new IllegalArgumentException("Supply the CSV filename and a positive sent count");
-        var seen = new BitSet();
-        String prefix = filename + ":";
-        long other = 0;
-        long flagged = 0;
-        PredictionStore.Position cursor = null;
-        do {
-            var page = store.recent(run, 100, cursor);
-            for (var row : page.results()) {
-                if (row.alert()) flagged++;
-                String id = row.recordId();
-                int n = 0;
-                if (id.startsWith(prefix)) {
-                    try {
-                        n = Integer.parseInt(id.substring(prefix.length()));
-                    } catch (NumberFormatException ignored) {
-                        // Other producers may use different record IDs in this run.
-                    }
-                }
-                if (n > 0 && n <= expected && id.equals(prefix + n) && !seen.get(n - 1)) seen.set(n - 1);
-                else other++;
-            }
-            cursor = page.next();
-        } while (cursor != null);
-        int matched = seen.cardinality();
-        System.out.printf("Run %s | expected %d | matched %d | missing %d | unexpected %d | flagged %d%n",
-                run, expected, matched, expected - matched, other, flagged);
-        return matched == expected && other == 0;
+        var report = ReplayReport.read(store, run, filename, expected);
+        report.printCounts();
+        return report.complete();
     }
 
     static DynamoDbClient localClient(String url) {
@@ -101,6 +81,6 @@ public final class ResultsApp {
     }
 
     private static IllegalArgumentException usage() {
-        return new IllegalArgumentException("Use init-local, serve [port], save <runId> <recordId> <modelVersion> <predictedClass>, or check-run <runId> <csv-filename> <records-sent>");
+        return new IllegalArgumentException("Use init-local, serve [port], save <runId> <recordId> <modelVersion> <predictedClass>, check-run <runId> <csv-filename> <records-sent>, or compare-runs <baseline-run> <selected-run> <csv-filename> <records-sent>");
     }
 }

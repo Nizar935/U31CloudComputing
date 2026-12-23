@@ -1,8 +1,6 @@
 @echo off
 setlocal
 pushd "%~dp0.." || exit /b 1
-set "runId=%~1"
-if not defined runId set "runId=model-check"
 if defined RESULTS_BACKEND if /i not "%RESULTS_BACKEND%"=="local" (
     echo This check uses DynamoDB Local.
     exit /b 1
@@ -35,7 +33,7 @@ rem javac argument files use forward slashes for quoted Windows paths.
 ))
 javac --release 17 -encoding UTF-8 -cp "%cp%" -d "%out%" @"%out%\sources.txt" results-api/src/it/java/ids/results/LocalReplayCheck.java
 if errorlevel 1 exit /b 1
-java -Xmx256m -XX:ActiveProcessorCount=2 -cp "%cp%" ids.results.LocalReplayCheck "%runId%"
+java -Xmx256m -XX:ActiveProcessorCount=2 -cp "%cp%" ids.results.LocalReplayCheck %*
 set "result=%errorlevel%"
 popd
 exit /b %result%

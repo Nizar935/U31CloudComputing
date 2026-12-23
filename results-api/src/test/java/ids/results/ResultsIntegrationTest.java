@@ -190,6 +190,29 @@ class ResultsIntegrationTest {
         assertFalse(ResultsApp.checkRun(store, run, "traffic.csv", 102));
     }
 
+    @Test void comparesMatchedWorkerTimingsAndKeepsUntimedOrMixedRunsOut() {
+        var early = new PredictionStore(db, TABLE, Clock.fixed(Instant.ofEpochMilli(1100), ZoneOffset.UTC));
+        var late = new PredictionStore(db, TABLE, Clock.fixed(Instant.ofEpochMilli(1300), ZoneOffset.UTC));
+        early.save("baseline", "input.csv:1", "all-features", "Normal", 1000L);
+        late.save("baseline", "input.csv:2", "all-features", "DoS", 1100L);
+        late.save("baseline", "input.csv:1", "all-features", "Normal", 1200L);
+        early.save("selected", "input.csv:1", "selected-features", "Normal", 1080L);
+        late.save("selected", "input.csv:2", "selected-features", "Normal", 1260L);
+        var baseline = ReplayReport.read(store, "baseline", "input.csv", 2);
+        var selected = ReplayReport.read(store, "selected", "input.csv", 2);
+        assertEquals(150.0, baseline.latency().getAverage());
+        assertEquals(300, baseline.windowMillis());
+        assertEquals(30.0, selected.latency().getAverage());
+        assertDoesNotThrow(() -> ReplayReport.compare(baseline, selected));
+        assertThrows(IllegalArgumentException.class, () -> ReplayReport.compare(selected, selected));
+        early.save("selected", "input.csv:3", "other", "Normal", 1000L);
+        assertThrows(IllegalStateException.class, () -> ReplayReport.read(store, "selected", "input.csv", 3).printTiming());
+        early.save("legacy", "input.csv:1", "other", "Normal");
+        var legacy = ReplayReport.read(store, "legacy", "input.csv", 1);
+        assertTrue(legacy.complete());
+        assertThrows(IllegalStateException.class, legacy::printTiming);
+    }
+
     private static HttpResponse<String> get(String url) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());
