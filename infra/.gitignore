@@ -1,0 +1,7 @@
+# Terraform's downloaded provider and local state. The state file lists what exists in YOUR lab account,
+# so each person keeps their own; never commit it.
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
