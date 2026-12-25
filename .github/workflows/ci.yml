@@ -38,6 +38,18 @@ jobs:
         with:
           lfs: false
 
+      # Sohaib's ingestion tests replay a few real rows from UNSW-NB15_4.csv, which is stored in Git LFS.
+      # Download only that one file, and cache it so it is not downloaded again on every run
+      # (Git LFS downloads count against a monthly allowance).
+      - name: Cache the test dataset file
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-unsw4-${{ hashFiles('data/UNSW-NB15_4.csv') }}
+
+      - name: Download the test dataset file
+        run: git lfs pull --include="data/UNSW-NB15_4.csv"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
