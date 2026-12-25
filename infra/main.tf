@@ -60,23 +60,19 @@ locals {
 
 # ---------- S3: datasets and trained models ----------
 
-resource "aws_s3_bucket" "models" {
-  # Bucket names are global, so add the account id to make it unique.
-  bucket        = "${var.project}-models-${local.account_id}"
-  force_destroy = true # let terraform destroy delete it even if it has files
-}
-
-resource "aws_s3_bucket_public_access_block" "models" {
-  bucket                  = aws_s3_bucket.models.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
+# Learner Lab denies s3:GetBucketObjectLockConfiguration, which Terraform's aws_s3_bucket resource always reads,
+# so Terraform cannot manage the bucket itself. The bucket is created once with the AWS CLI
+# (aws s3 mb s3://ug31-models-ACCOUNT_ID, see CLOUD.md) and Terraform only looks it up and manages the model
+# file inside it. The bucket stays after terraform destroy; it only holds the 3.6 MB model, so it costs almost
+# nothing. New S3 buckets block all public access by default.
+data "aws_s3_bucket" "models" {
+  # Bucket names are global, so the account id makes it unique.
+  bucket = "${var.project}-models-${local.account_id}"
 }
 
 # Upload Member 1's trained model. Re-uploaded automatically when the file changes.
 resource "aws_s3_object" "model" {
-  bucket = aws_s3_bucket.models.id
+  bucket = data.aws_s3_bucket.models.id
   key    = "models/ids-model.bin"
   source = local.model_file
   etag   = filemd5(local.model_file)
@@ -262,7 +258,7 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "QUEUE_URL", value = aws_sqs_queue.records.url },
       { name = "TABLE_NAME", value = aws_dynamodb_table.results.name },
       { name = "AWS_REGION", value = var.region },
-      { name = "MODEL_BUCKET", value = aws_s3_bucket.models.id },
+      { name = "MODEL_BUCKET", value = data.aws_s3_bucket.models.id },
       { name = "MODEL_KEY", value = aws_s3_object.model.key },
       { name = "MODEL_VERSION", value = var.model_version },
     ]

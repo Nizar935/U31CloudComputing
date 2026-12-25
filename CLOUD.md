@@ -62,11 +62,16 @@ terraform apply -target="aws_ecr_repository.worker"
 
 # 2. Build the worker image and push it
 $ECR = terraform output -raw ecr_url
-aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin $ECR.Split("/")[0]
+$pw = aws ecr get-login-password --region us-east-1   # two steps: piping it breaks in Windows PowerShell
+docker login --username AWS --password $pw $ECR.Split("/")[0]
 docker build -t "${ECR}:latest" ..\ug31-cloud-ids
 docker push "${ECR}:latest"
 
-# 3. Build everything else
+# 3. Create the model bucket (once per lab account; Learner Lab won't let Terraform manage S3 buckets)
+$ACCOUNT = aws sts get-caller-identity --query Account --output text
+aws s3 mb "s3://ug31-models-$ACCOUNT"
+
+# 4. Build everything else
 terraform apply
 ```
 
@@ -132,8 +137,8 @@ cd infra
 terraform destroy
 ```
 
-This deletes everything (including results and images), so the lab credit is not used up while nobody is
-testing. `terraform apply` rebuilds it all next time, exactly the same, but you need to push the image again
+This deletes everything except the model bucket (including results and images), so the lab credit is not used
+up while nobody is testing. `terraform apply` rebuilds it all next time, exactly the same, but you need to push the image again
 (step 2 above) because ECR is deleted too. Save `Report` output before destroying.
 
 ## Measurements for the report
@@ -165,6 +170,8 @@ To run the all-features model, ask Nizar to also save it (e.g. `models/ids-model
 | Records in the dead-letter queue | They failed 3 times; look at one in SQS → ug31-records-dlq → Send and receive messages → Poll. |
 | Autoscaling never adds workers | Container Insights may be off or not allowed in the lab, so "running workers" has no data. Check CloudWatch → Metrics → ECS/ContainerInsights for RunningTaskCount. If it is missing, switch to step scaling on queue depth alone (ask Claude for that version). |
 | `AccessDenied` creating something | Learner Lab blocks it. Note which resource and we change the approach. |
+| `reading S3 Bucket ... GetBucketObjectLockConfiguration ... AccessDenied` | Learner Lab blocks Terraform managing buckets. Create the bucket with the CLI (step 3) and run `terraform apply` again. |
+| `docker login` fails with `400 Bad Request` | Windows PowerShell breaks the piped password. Use the two-step `$pw = ...` login above. |
 
 ## Learner Lab limits we work around
 

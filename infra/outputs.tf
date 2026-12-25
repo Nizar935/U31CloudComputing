@@ -25,7 +25,7 @@ output "results_table" {
 }
 
 output "model_bucket" {
-  value = aws_s3_bucket.models.id
+  value = data.aws_s3_bucket.models.id
 }
 
 output "cluster_name" {
