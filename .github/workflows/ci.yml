@@ -1,0 +1,49 @@
+# Continuous Integration (Member 2): on every push and pull request, run the detection and worker tests, check
+# the worker's Docker image builds, and build and test Member 3's ingestion Lambda.
+# Needs no AWS access, so it works even when the Learner Lab session is off.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ug31-cloud-ids
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false # the dataset is not needed for the unit tests
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: ug31-cloud-ids/pom.xml
+
+      - name: Unit tests
+        run: mvn -B test
+
+      - name: Docker image builds
+        run: docker build -t ug31-worker:ci .
+
+  ingestion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+          cache-dependency-path: ingestion/pom.xml
+
+      - name: Ingestion Lambda tests and jar
+        run: mvn -B -f ingestion/pom.xml verify
