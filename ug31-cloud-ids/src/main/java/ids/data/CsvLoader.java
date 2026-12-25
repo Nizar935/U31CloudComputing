@@ -9,7 +9,7 @@ import java.util.*;
 /**
  * Simple loader for a CSV WITH a header row (no quoted commas), e.g. the official UNSW-NB15 training/testing sets.
  * For the four raw UNSW-NB15 files (no header) use {@link UnswLoader} instead.
- * Text columns are label-encoded (index of first appearance).
+ * Text columns are kept as text and numbered later from the training rows only (see Dataset#encodeText).
  * For the official training/testing sets, multi-class: label="attack_cat", drop={"id","label"}.
  */
 public final class CsvLoader {
@@ -39,9 +39,16 @@ public final class CsvLoader {
         }
         Schema schema = new Schema(names, nominal);
 
+        // numbers now; text columns kept as text and numbered later from the training rows only
         double[][] x = new double[n][d];
+        String[][] text = new String[d][];
+        for (int c = 0; c < d; c++) if (nominal[c]) text[c] = new String[n];
         for (int r = 0; r < n; r++)
-            for (int c = 0; c < d; c++) x[r][c] = schema.learn(c, raw.get(r)[featCols.get(c)]);
+            for (int c = 0; c < d; c++) {
+                String v = raw.get(r)[featCols.get(c)];
+                if (nominal[c]) { text[c][r] = v.trim(); x[r][c] = Double.NaN; }
+                else x[r][c] = Schema.parseNumeric(v);
+            }
 
         Map<String, Integer> classIdx = new LinkedHashMap<>();
         int[] y = new int[n];
@@ -51,6 +58,6 @@ public final class CsvLoader {
             if (code == null) { code = classIdx.size(); classIdx.put(lab, code); }
             y[r] = code;
         }
-        return new Dataset(x, y, names, classIdx.keySet().toArray(new String[0]), schema);
+        return new Dataset(x, y, names, classIdx.keySet().toArray(new String[0]), schema, text);
     }
 }

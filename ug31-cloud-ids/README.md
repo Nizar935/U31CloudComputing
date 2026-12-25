@@ -7,7 +7,8 @@ selection and a random forest (Smile 3.0.0), trained and tested on UNSW-NB15.
 1. Load the data (raw UNSW-NB15 files, a CSV with a header, or built-in synthetic data).
 2. Stratified 75/25 split. The test set is not touched again until step 8.
 3. Carve a validation set (20%) out of the training part.
-4. Fit the min-max scaler on the training part only.
+4. Learn the numbering of the text columns (proto, state, service) and fit the min-max scaler, both on the
+   training part only. Text values never seen in training (e.g. only in the test set) become -1.
 5. Balance the training part only (paper's Algorithm 3: classes under 1,000 grown to about 3,000 with ADASYN;
    classes over 100,000 cut to 80%).
 6. GOA-GA feature selection: fitness = validation accuracy + w × (1 − selected/total).
@@ -15,8 +16,8 @@ selection and a random forest (Smile 3.0.0), trained and tested on UNSW-NB15.
 8. Evaluate both once on the untouched test set (accuracy, weighted precision/recall/F1, false alarm rate,
    train and predict time), optionally save the selected-features model and a JSON results file.
 
-The difference from the paper: we split **before** feature selection and balancing, so no test record ever
-influences training. The paper's method section appears to select features before splitting.
+The difference from the paper: we split **before** feature selection, balancing, text numbering and scaling, so
+no test record ever influences training. The paper's method section appears to select features before splitting.
 
 ## Running it in IntelliJ
 Run configurations are included (top-right dropdown next to the green Run button):
@@ -80,7 +81,8 @@ model.usedColumns();   // the columns GOA-GA kept
 model.info();          // when/how it was trained, test accuracy
 ```
 * Keys are the raw UNSW-NB15 column names (see `NUSW-NB15_features.csv`, spaces removed: `ct_src_ltm`);
-  values are the raw text as it appears in the CSV. Missing keys count as blank; unseen text values are allowed.
+  values are the raw text as it appears in the CSV. Missing keys count as blank; text values not seen in training
+  (e.g. a new protocol) are allowed and encoded as -1.
 * The backend needs this project (or its jar) and Smile on its classpath. Only load model files we made
   ourselves: Java deserialization of untrusted files is unsafe.
 * `ids.Predict` is a small command-line example of the same calls (used in the demo).
@@ -93,7 +95,7 @@ model.info();          // when/how it was trained, test accuracy
 |---|---|
 | `data/UnswLoader` | reads the raw files: names from the features file, label clean-up, exact stratified sampling |
 | `data/CsvLoader` | reads a CSV with a header row |
-| `data/Schema` | text → number encoding, saved with the model (hex ports, blanks, unseen categories) |
+| `data/Schema` | text → number encoding, learned from training rows only and saved with the model (hex ports, blanks, unseen values) |
 | `data/Splitter`, `data/MinMaxScaler` | stratified split, scaling |
 | `balance/Adasyn`, `balance/Balancer` | ADASYN and the paper's balancing rule |
 | `fs/GoaGa` | the hybrid GOA-GA search |

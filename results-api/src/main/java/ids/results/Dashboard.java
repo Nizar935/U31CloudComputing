@@ -21,6 +21,8 @@ final class Dashboard {
     private static final List<String> STATUSES = List.of("all", "flagged", "unflagged");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss")
             .withZone(ZoneOffset.UTC);
+    private static final DateTimeFormatter SAVED_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSS")
+            .withZone(ZoneOffset.UTC);
     private static String lookup(String run, String record) {
         return """
                 <form id="lookup" class="id-lookup" action="/" method="get" role="search">
@@ -116,7 +118,7 @@ final class Dashboard {
                 <dt>Model version</dt><dd>%s</dd><dt>Saved (UTC)</dt><dd>%s</dd></dl></section>
                 """.formatted(escape(row.recordId()), escape(row.runId()), escape(row.predictedClass()),
                         row.alert() ? "Flagged" : "Unflagged", escape(row.modelVersion()),
-                        TIME.format(Instant.ofEpochMilli(row.storedAtMillis())));
+                        SAVED_TIME.format(Instant.ofEpochMilli(row.storedAtMillis())));
     }
 
     private static String view(String run, String runUrl, String position, PredictionStore.Page page,
@@ -186,7 +188,7 @@ final class Dashboard {
                         .append(escape(row.predictedClass())).append("</td><td>")
                         .append(row.alert() ? "<span class=\"pill alert\">Flagged</span>" : "<span class=\"pill ok\">Normal</span>")
                         .append("</td><td>").append(escape(row.modelVersion())).append("</td><td class=\"time\">")
-                        .append(TIME.format(Instant.ofEpochMilli(row.storedAtMillis())))
+                        .append(SAVED_TIME.format(Instant.ofEpochMilli(row.storedAtMillis())))
                         .append("</td><td><a class=\"button record-link\" href=\"").append(href)
                         .append("\" aria-label=\"Details for ").append(id).append("\">Details</a></td></tr>");
             }

@@ -17,6 +17,8 @@ import java.util.stream.Stream;
  *  - blank, "-" and hex values (ports such as 0xcc09) in numeric columns are handled by {@link Schema#parseNumeric}.
  *  - the byte-order mark at the start of each file is removed.
  *  - column names lose stray spaces ("ct_src_ ltm" -> "ct_src_ltm").
+ * Text columns (proto, state, service) are returned as text; they are numbered later, from the training rows only
+ * (see {@link Dataset#encodeText}).
  *
  * Sampling (the full data needs several GB of memory and makes GOA-GA far too slow on a laptop):
  * each class keeps exactly max(count * sample, minPerClass) records (chosen at random), or all of them if it has
@@ -121,7 +123,9 @@ public final class UnswLoader {
         boolean[] nominal = new boolean[featCols.size()];
         for (int j = 0; j < names.length; j++) { names[j] = cols.names()[featCols.get(j)]; nominal[j] = cols.nominal()[featCols.get(j)]; }
         Schema schema = new Schema(names, nominal);
+        Map<String, String> pool = new HashMap<>(); // one shared String per distinct value, to save memory
         List<double[]> xs = new ArrayList<>();
+        List<String[]> txt = new ArrayList<>();
         List<Integer> ys = new ArrayList<>();
         long[] kept = new long[classes.size()];
         int[] seen = new int[classes.size()];
@@ -136,8 +140,14 @@ public final class UnswLoader {
                     int c = classIdx.get(cleanLabel(p[labelIdx], binary));
                     if (!keep[c].get(seen[c]++)) continue;
                     double[] row = new double[featCols.size()];
-                    for (int j = 0; j < row.length; j++) row[j] = schema.learn(j, p[featCols.get(j)]);
+                    String[] t = new String[featCols.size()];
+                    for (int j = 0; j < row.length; j++) {
+                        String v = p[featCols.get(j)];
+                        if (nominal[j]) { t[j] = pool.computeIfAbsent(v.trim(), z -> z); row[j] = Double.NaN; }
+                        else row[j] = Schema.parseNumeric(v);
+                    }
                     xs.add(row);
+                    txt.add(t);
                     ys.add(c);
                     kept[c]++;
                 }
@@ -150,7 +160,18 @@ public final class UnswLoader {
 
         int[] y = new int[ys.size()];
         for (int i = 0; i < y.length; i++) y[i] = ys.get(i);
-        return new Dataset(xs.toArray(new double[0][]), y, names, classes.toArray(new String[0]), schema);
+        return new Dataset(xs.toArray(new double[0][]), y, names, classes.toArray(new String[0]), schema, byColumn(txt, nominal));
+    }
+
+    /** Rows of text -> text[col][row], with null for numeric columns. */
+    static String[][] byColumn(List<String[]> rows, boolean[] nominal) {
+        String[][] out = new String[nominal.length][];
+        for (int c = 0; c < nominal.length; c++) {
+            if (!nominal[c]) continue;
+            out[c] = new String[rows.size()];
+            for (int r = 0; r < rows.size(); r++) out[c][r] = rows.get(r)[c];
+        }
+        return out;
     }
 
     /** Exactly {@code k} of the positions 0..n-1, chosen at random (Floyd's algorithm). */

@@ -117,6 +117,7 @@ class ResultsIntegrationTest {
             assertTrue(html.contains("Flagged on this page</dt><dd>1</dd>"));
             assertTrue(html.contains("Normal on this page</dt><dd>24</dd>"));
             assertTrue(html.contains("flow:26") && html.contains("Generic") && html.contains("forest&lt;v1&gt;"));
+            assertTrue(html.contains("1970-01-01 00:00:00.025") && html.contains("1970-01-01 00:00:00.026"));
             assertTrue(html.contains("Generic <strong>1</strong>"));
             assertTrue(html.contains("Most recent flag on this page · <strong>Generic</strong>"));
             assertTrue(html.contains("class=\"button live-on\""));
@@ -170,6 +171,7 @@ class ResultsIntegrationTest {
             var opened = get(base + details.group(1).replace("&amp;", "&"));
             assertEquals(200, opened.statusCode());
             assertTrue(opened.body().contains("<dd>flow:1</dd>"));
+            assertTrue(opened.body().contains("<dd>1970-01-01 00:00:00.001</dd>"));
             assertTrue(opened.body().contains("href=\"" + older.group(1) + "\">← Back to predictions"));
             assertFalse(next.body().contains("Most recent flag on this page"));
             assertFalse(next.body().contains("http-equiv=\"refresh\""));

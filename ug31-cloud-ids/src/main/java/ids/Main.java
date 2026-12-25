@@ -16,7 +16,7 @@ import java.util.function.Supplier;
 
 /**
  * Leakage-free Cloud-IDS pipeline:
- *  1 split 75/25 (stratified)  ->  2 carve validation out of the training part  ->  3 fit scaler on training only
+ *  1 split 75/25 (stratified)  ->  2 carve validation out of the training part  ->  3 fit text numbering and scaler on training only
  *  4 balance (ADASYN + RUS) the training part only  ->  5 GOA-GA scored on the validation set
  *  6 train final model (all features vs selected features)  ->  7 evaluate once on the untouched test set
  *
@@ -71,6 +71,10 @@ public final class Main {
         int[] yTrainAll = Splitter.labels(ds.y(), trainIdx);
         Splitter.Split s2 = Splitter.stratified(yTrainAll, k, 0.20, seed + 1);
         int[] fitIdx = map(trainIdx, s2.first()), valIdx = map(trainIdx, s2.second());
+
+        // text columns (proto, state, service): numbering learned from the training (fit) rows only, after the split
+        ds.encodeText(fitIdx);
+        res.put("textEncodingLearnedFrom", "training rows only (after the split)");
 
         double[][] xFit = Splitter.rows(ds.x(), fitIdx), xVal = Splitter.rows(ds.x(), valIdx), xTest = Splitter.rows(ds.x(), testIdx);
         int[] yFit = Splitter.labels(ds.y(), fitIdx), yVal = Splitter.labels(ds.y(), valIdx), yTest = Splitter.labels(ds.y(), testIdx);
