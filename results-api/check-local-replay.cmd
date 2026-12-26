@@ -5,12 +5,15 @@ if defined RESULTS_BACKEND if /i not "%RESULTS_BACKEND%"=="local" (
     echo This check uses DynamoDB Local.
     exit /b 1
 )
-set "maven=mvn.cmd"
-where mvn.cmd >nul 2>nul
-if errorlevel 1 (
+for %%I in (mvn.cmd) do set "maven=%%~$PATH:I"
+if not defined maven (
     for /d %%I in ("%ProgramFiles%\JetBrains\IntelliJ IDEA*") do (
         if exist "%%I\plugins\maven\lib\maven3\bin\mvn.cmd" set "maven=%%I\plugins\maven\lib\maven3\bin\mvn.cmd"
     )
+)
+if not defined maven (
+    echo Maven was not found on PATH or in IntelliJ IDEA.
+    exit /b 1
 )
 set "out=results-api\target\replay-check"
 if not exist "%out%" mkdir "%out%"
@@ -31,7 +34,7 @@ rem javac argument files use forward slashes for quoted Windows paths.
     echo "!source:\=/!"
     endlocal
 ))
-javac --release 17 -encoding UTF-8 -cp "%cp%" -d "%out%" @"%out%\sources.txt" results-api/src/it/java/ids/results/LocalReplayCheck.java
+javac --release 17 -encoding UTF-8 -cp "%cp%" -d "%out%" @"%out%\sources.txt" results-api/src/it/java/ids/cloud/LocalBatchWorker.java results-api/src/it/java/ids/results/LocalReplayCheck.java
 if errorlevel 1 exit /b 1
 java -Xmx256m -XX:ActiveProcessorCount=2 -cp "%cp%" ids.results.LocalReplayCheck %*
 set "result=%errorlevel%"
