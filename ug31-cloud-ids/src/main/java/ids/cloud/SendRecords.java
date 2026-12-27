@@ -23,7 +23,7 @@ import java.util.*;
  *   run=load-test-1                run ID stored with every result                  default load-test
  *   limit=10000                    how many records to send
  *   rate=200                       records per second (0 = as fast as possible)
- *   region=us-east-1
+ *   region=eu-west-2
  */
 public final class SendRecords {
     public static void main(String[] args) throws Exception {
@@ -38,7 +38,7 @@ public final class SendRecords {
         String runId = a.getOrDefault("run", "load-test");
         int limit = Integer.parseInt(a.getOrDefault("limit", "10000"));
         double rate = Double.parseDouble(a.getOrDefault("rate", "200"));
-        Region region = Region.of(a.getOrDefault("region", "us-east-1"));
+        Region region = Region.of(a.getOrDefault("region", "eu-west-2"));
 
         UnswLoader.Columns cols = UnswLoader.columns(file.toAbsolutePath().getParent().resolve("NUSW-NB15_features.csv"));
         String fileName = file.getFileName().toString();

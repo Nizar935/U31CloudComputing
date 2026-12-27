@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
 
 public final class TrafficReplay {
     // The four raw CSVs have no header. Column 44's name in the feature guide contains a stray space.
@@ -23,14 +24,21 @@ public final class TrafficReplay {
 
     public static void main(String[] args) throws InterruptedException {
         try {
-            System.exit(replay(args));
+            System.exit(replay(args, TrafficReplay::plainRequest));
         } catch (IOException | IllegalArgumentException e) {
             System.err.println("Replay stopped: " + e.getMessage());
             System.exit(1);
         }
     }
 
-    private static int replay(String[] args) throws IOException, InterruptedException {
+    private static HttpRequest plainRequest(URI endpoint, String body) {
+        return HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    static int replay(String[] args, BiFunction<URI, String, HttpRequest> requestFactory)
+            throws IOException, InterruptedException {
         if (args.length < 4 || args.length > 5) {
             System.err.println("Usage: TrafficReplay <raw.csv> <run-id> <limit> <records-per-second> [endpoint]");
             return 2;
@@ -67,15 +75,14 @@ public final class TrafficReplay {
                     System.out.println(payload);
                     continue;
                 }
-                HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+                HttpRequest request = requestFactory.apply(endpoint, payload);
                 try {
                     int status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
                     if (status == 202) {
                         accepted++;
                     } else {
                         System.err.printf("%s returned HTTP %d%n", id, status);
+                        if (status == 401 || status == 403) break;
                     }
                 } catch (IOException e) {
                     System.err.printf("%s delivery unconfirmed: %s%n", id, e);

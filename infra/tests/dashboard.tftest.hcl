@@ -1,0 +1,71 @@
+# terraform test uses a simulated AWS provider. Build the ingestion jar first.
+mock_provider "aws" {
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "123456789012" }
+  }
+  mock_data "aws_subnets" {
+    defaults = { ids = ["subnet-0123456789abcdef0", "subnet-1123456789abcdef0"] }
+  }
+}
+
+run "idle" {
+  command = plan
+  assert {
+    condition     = var.region == "eu-west-2" && length(aws_ecs_service.worker) == 0 && length(aws_lb.dashboard) == 0 && length(aws_apigatewayv2_route.post_records) == 0 && length(aws_appautoscaling_target.worker) == 0
+    error_message = "Workers, dashboard and the replay endpoint should be off until requested."
+  }
+  assert {
+    condition     = length(aws_s3_object.model) == 2 && aws_s3_object.model[var.model_version].key == "models/ids-model.bin" && aws_s3_bucket_public_access_block.models.block_public_policy
+    error_message = "Store both models privately and start with the selected features."
+  }
+}
+
+run "session" {
+  command = plan
+  variables {
+    run_services  = true
+    dashboard     = { image_tag = "test1234" }
+    model_version = "all-features"
+  }
+  assert {
+    condition     = aws_apigatewayv2_route.post_records[0].authorization_type == "AWS_IAM" && aws_lb.dashboard[0].internal && length(aws_apigatewayv2_route.dashboard) == 2 && alltrue([for route in aws_apigatewayv2_route.dashboard : route.authorization_type == "AWS_IAM"])
+    error_message = "Dashboard and ingestion must require authenticated requests."
+  }
+  assert {
+    condition     = aws_lb_target_group.dashboard[0].health_check[0].path == "/health" && aws_ecs_service.dashboard[0].desired_count == 1 && aws_appautoscaling_target.worker[0].max_capacity == 2 && aws_s3_object.model[var.model_version].key == "models/ids-model-all.bin"
+    error_message = "Check the dashboard health check, task count and model selection."
+  }
+  assert {
+    condition     = length(aws_iam_role.service) == 4 && !contains(local.policies.dashboard[0].Action, "dynamodb:PutItem")
+    error_message = "The dashboard needs its own read-only role."
+  }
+}
+
+run "worker_only" {
+  command = plan
+  variables {
+    run_services = true
+  }
+  assert {
+    condition     = length(aws_ecs_service.worker) == 1 && length(aws_ecs_service.dashboard) == 0 && length(aws_apigatewayv2_vpc_link.dashboard) == 0
+    error_message = "The worker can run without the dashboard."
+  }
+}
+
+run "reject_unknown_model" {
+  command = plan
+  variables {
+    model_version = "unknown"
+  }
+  expect_failures = [var.model_version]
+}
+
+run "reject_invalid_scale" {
+  command = plan
+  variables {
+    run_services = true
+    min_workers  = 3
+    max_workers  = 2
+  }
+  expect_failures = [aws_appautoscaling_target.worker]
+}

@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Settings come from environment variables (set by Terraform in the ECS task definition):
  *   QUEUE_URL      the SQS queue to read                      (required)
  *   TABLE_NAME     the DynamoDB results table                 (required)
- *   AWS_REGION     default us-east-1
+ *   AWS_REGION     default eu-west-2
  *   MODEL_VERSION  stored with every result                   default selected-features
  *   MODEL_BUCKET   S3 bucket to download the model from       (optional; else MODEL_PATH is used)
  *   MODEL_KEY      key of the model in that bucket            default models/ids-model.bin
@@ -62,7 +62,7 @@ public final class Worker {
     public static void main(String[] args) throws Exception {
         String queueUrl = required("QUEUE_URL");
         String table = required("TABLE_NAME");
-        Region region = Region.of(env("AWS_REGION", "us-east-1"));
+        Region region = Region.of(env("AWS_REGION", "eu-west-2"));
 
         SqsClient sqs = SqsClient.builder().region(region).build();
         DynamoDbClient dynamo = DynamoDbClient.builder().region(region).build();

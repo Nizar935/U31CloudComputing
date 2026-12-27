@@ -12,7 +12,7 @@ import java.util.*;
  * and predicted classes.
  *
  *   run=load-test-1   (required: the run ID used by SendRecords or TrafficReplay)
- *   table=ug31-results   region=us-east-1
+ *   table=ug31-results   region=eu-west-2
  *
  * Latency = time from the record entering the queue to its result being saved, so it includes waiting in the
  * queue. Throughput = records / (last saved - first queued). Use a new run ID for every test.
@@ -24,7 +24,7 @@ public final class Report {
         String runId = a.get("run");
         if (runId == null || runId.isBlank()) { System.err.println("Give run=RUN_ID"); System.exit(1); }
         String table = a.getOrDefault("table", "ug31-results");
-        Region region = Region.of(a.getOrDefault("region", "us-east-1"));
+        Region region = Region.of(a.getOrDefault("region", "eu-west-2"));
 
         List<Long> latencies = new ArrayList<>();
         Set<String> workers = new TreeSet<>();

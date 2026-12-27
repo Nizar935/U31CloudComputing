@@ -1,22 +1,22 @@
-# Continuous Deployment (Member 2): test -> build the worker image -> push it to ECR -> tell ECS to run it.
-#
-# Started by hand (Actions tab -> Deploy -> Run workflow), because AWS Academy credentials only last for one lab
-# session (about 4 hours). Before running it, start the lab, open "AWS Details", and paste the three values into
-# GitHub: repo Settings -> Secrets and variables -> Actions -> AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
-# AWS_SESSION_TOKEN. (In a normal AWS account you would use OIDC instead, so no keys are stored at all.)
+# Manual worker rollout. Configure a GitHub OIDC role for the project before use.
 name: Deploy
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  id-token: write
+
 env:
-  AWS_REGION: us-east-1
+  AWS_REGION: eu-west-2
   ECR_REPOSITORY: ug31-worker
   ECS_CLUSTER: ug31-cluster
   ECS_SERVICE: ug31-worker
 
 jobs:
   deploy:
+    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,10 +39,13 @@ jobs:
       - name: Log in to AWS
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
+
+      - name: Check the worker service is active
+        run: |
+          STATUS=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].status' --output text)
+          test "$STATUS" = ACTIVE || { echo "Start the worker service with Terraform first."; exit 1; }
 
       - name: Log in to ECR
         id: ecr
