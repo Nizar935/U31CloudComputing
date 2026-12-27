@@ -34,10 +34,30 @@ A plan previews changes. Applying it can use credits even with the workers switc
 ## Starting and stopping a session
 
 1. The first deployment uses `run_services = false`. This sets up the private model bucket, both model files, the image repositories, queues, results table and service permissions. There are no running tasks, dashboard load balancer or replay route.
-2. Build the worker image from `ug31-cloud-ids` and the dashboard image from `results-api`. Push them to the repositories from `terraform output` in `infra`. Use a new commit tag for each dashboard image.
+2. Use the CodeBuild steps below to put both images in ECR. If the commit is already there we can reuse its tag.
 3. Set `run_services = true` in `infra/terraform.tfvars`. Set `image_tag` to the worker tag and `dashboard = { image_tag = "your-commit-tag" }` for the dashboard. Leaving out `dashboard` runs the workers alone. Review the plan before applying.
 4. Wait for ECS to stabilise before sending rows. The dashboard endpoint requires AWS-signed requests. Opening it in a normal browser tab without signing in through an application won't work yet.
 5. When the test finishes, stop sending records and check that both waiting and in-flight messages reach zero. Check the dead-letter queue too. Set `run_services = false`, review and apply the plan. Check that ECS tasks and the load balancer are gone. Storage, logs and images remain and can still use credits.
+
+## Building the images in AWS
+
+From the repo root, use the commit that passed CI. This only packages the two Docker build folders and the worker's bundled model. The CSVs stay out of the build. Start with services off and check the plan only adds five build resources.
+
+```powershell
+$commit = git rev-parse HEAD
+New-Item -ItemType Directory -Force -Path infra/.terraform | Out-Null
+git archive --format=zip --output="infra/.terraform/$commit.zip" $commit ug31-cloud-ids/Dockerfile ug31-cloud-ids/.dockerignore ug31-cloud-ids/pom.xml ug31-cloud-ids/src ug31-cloud-ids/models/ids-model.bin results-api/Dockerfile results-api/.dockerignore results-api/pom.xml results-api/src
+if ($LASTEXITCODE) { throw 'Archive failed' }
+terraform -chdir=infra apply "-var=build_tag=$commit" -var=run_services=false
+if ($LASTEXITCODE) { throw 'CodeBuild setup failed' }
+$id = aws codebuild start-build --project-name ug31-images --query build.id --output text
+if ($LASTEXITCODE) { throw 'Build did not start' }
+aws codebuild batch-get-builds --ids $id --query 'builds[0].buildStatus' --output text
+```
+
+Repeat the last command until the build finishes. CodeBuild tries a synthetic row, runs the dashboard tests with DynamoDB Local and checks that a saved record appears on the page. It only pushes the images once these checks pass. Check the commit tag and scan results in both ECR repositories. If the build fails, check the logs before cleaning up.
+
+Run `terraform -chdir=infra apply -var=run_services=false` without `build_tag` afterwards. Check that it only removes the temporary project, log group, role, policy and ZIP. Both images stay in ECR. Tags starting with `candidate-` are tests of uncommitted changes. Use a commit tag for the demo.
 
 ## Checking both models
 

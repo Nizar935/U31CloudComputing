@@ -6,7 +6,7 @@ COPY src/main ./src/main
 COPY src/test ./src/test
 RUN mvn -B -ntp verify
 
-FROM eclipse-temurin:17-jre
+FROM gcr.io/distroless/java17-debian13:nonroot
 WORKDIR /app
 COPY --from=build /build/target/results-api.jar ./results-api.jar
 USER 10001:10001

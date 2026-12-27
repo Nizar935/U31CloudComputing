@@ -1,0 +1,37 @@
+version: 0.2
+phases:
+  build:
+    commands:
+      - |
+        set -eu
+        docker build -t "$WORKER:$TAG" ug31-cloud-ids
+        docker build --target build -t dashboard-tests results-api
+        docker build -t "$DASHBOARD:$TAG" results-api
+
+        # Try one synthetic row without connecting the worker to the queue.
+        printf 'proto,service,state,dur\ntcp,http,FIN,0.1\n' | docker run --rm -i --network none \
+          --entrypoint java "$WORKER:$TAG" -cp '/app/app.jar:/app/lib/*' ids.Predict csv=/dev/stdin > prediction.log
+        grep -F 'Classified 1 records' prediction.log
+
+        # Run the database tests against DynamoDB Local, then check the final image.
+        docker run -d --name dashboard -p 127.0.0.1:8081:8081 -p 127.0.0.1:8000:8000 \
+          -e RESULTS_BACKEND=local "$DASHBOARD:$TAG"
+        curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:8081/health
+        docker run -d --name database --network container:dashboard amazon/dynamodb-local:latest
+        curl -sS --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/ -o /dev/null
+        docker run --rm --network container:dashboard -e DYNAMODB_LOCAL_URL=http://127.0.0.1:8000 \
+          dashboard-tests mvn -o -B -ntp test
+        dashboard_cli() {
+          docker run --rm --network container:dashboard -e RESULTS_BACKEND=local "$DASHBOARD:$TAG" "$@"
+        }
+        dashboard_cli init-local
+        dashboard_cli save build-check record-1 test-model Generic
+        curl -fsS 'http://127.0.0.1:8081/?run=build-check' -o predictions.html
+        grep -Fq 'record-1' predictions.html
+        grep -Fq 'Generic' predictions.html
+        docker stop -t 2 database dashboard
+
+        registry=$(echo "$WORKER" | cut -d/ -f1)
+        aws ecr get-login-password --region "$AWS_DEFAULT_REGION" | docker login --username AWS --password-stdin "$registry"
+        docker push "$WORKER:$TAG"
+        docker push "$DASHBOARD:$TAG"

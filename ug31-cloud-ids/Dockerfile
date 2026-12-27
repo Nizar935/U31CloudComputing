@@ -15,15 +15,13 @@ COPY src ./src
 RUN mvn -B -q -DskipTests package
 
 # ---- Stage 2: run ----
-FROM eclipse-temurin:17-jre
+FROM gcr.io/distroless/java17-debian13:nonroot
 WORKDIR /app
 COPY --from=build /src/target/cloud-ids.jar /app/app.jar
 COPY --from=build /src/target/lib /app/lib
 # A copy of the model inside the image, used when MODEL_BUCKET is not set (e.g. running locally).
 COPY models/ids-model.bin /app/models/ids-model.bin
-# Run as a normal user, not root.
-RUN useradd --system --uid 10001 worker
-USER worker
+USER 10001:10001
 # Let Java use up to 75% of the container's memory.
 ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
 ENTRYPOINT ["java", "-cp", "/app/app.jar:/app/lib/*", "ids.cloud.Worker"]

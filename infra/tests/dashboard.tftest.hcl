@@ -18,6 +18,10 @@ run "idle" {
     condition     = length(aws_s3_object.model) == 2 && aws_s3_object.model[var.model_version].key == "models/ids-model.bin" && aws_s3_bucket_public_access_block.models.block_public_policy
     error_message = "Store both models privately and start with the selected features."
   }
+  assert {
+    condition     = length(aws_codebuild_project.images) == 0 && length(aws_s3_object.build) == 0 && length(aws_iam_role.build) == 0 && length(aws_iam_role_policy.build) == 0 && length(aws_cloudwatch_log_group.build) == 0
+    error_message = "The temporary builder and its source should be gone after a build."
+  }
 }
 
 run "session" {
@@ -58,6 +62,14 @@ run "reject_unknown_model" {
     model_version = "unknown"
   }
   expect_failures = [var.model_version]
+}
+
+run "reject_unversioned_build" {
+  command = plan
+  variables {
+    build_tag = "latest"
+  }
+  expect_failures = [var.build_tag]
 }
 
 run "reject_invalid_scale" {
