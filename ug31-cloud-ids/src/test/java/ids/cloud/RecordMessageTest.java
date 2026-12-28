@@ -8,6 +8,22 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RecordMessageTest {
+    @Test void mixedBatchKeepsModelAndRecordOrder() throws Exception {
+        var ds = ids.data.Synthetic.make(100, 3);
+        var scaler = new ids.data.MinMaxScaler().fit(ds.x());
+        var fixed = new ids.model.Classifier() {
+            public void fit(double[][] x, int[] y) {}
+            public int[] predict(double[][] x) { return new int[x.length]; }
+        };
+        var all = new ids.model.IdsModel(ds.schema(), scaler, new int[]{0}, fixed, new String[]{"A"}, Map.of());
+        var selected = new ids.model.IdsModel(ds.schema(), scaler, new int[]{0}, fixed, new String[]{"B"}, Map.of());
+        var worker = new Worker(null, null, Map.of("all-features", all, "selected-features", selected),
+                "local", "table", "selected-features", "test");
+        String base = RecordMessage.toJson("run", "row", Map.of("proto", "tcp"));
+        var defaults = RecordMessage.parse(base);
+        var explicit = RecordMessage.parse(base.replace("{\"runId\"", "{\"modelVersion\":\"all-features\",\"runId\""));
+        assertEquals(List.of("B", "A", "B"), worker.classify(List.of(defaults, explicit, defaults)));
+    }
 
     @Test
     void roundTrip() {

@@ -33,7 +33,7 @@ public final class BrowserAccess {
         String route = String.valueOf(event.get("routeKey"));
         long remaining = expires.getEpochSecond() - clock.instant().getEpochSecond();
         if ("REQUEST".equals(event.get("type"))) {
-            return Map.of("isAuthorized", remaining > 0 && READ.contains(route) && validCookie(event));
+            return Map.of("isAuthorized", remaining > 0 && allowed(route, event) && validCookie(event));
         }
         if (remaining <= 0) return page(403, "This session has ended.", false);
         if ("GET /login".equals(route)) return page(200, "Enter the access code for this test session.", true);
@@ -53,6 +53,15 @@ public final class BrowserAccess {
         String cookie = COOKIE + body.substring(5) + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + remaining;
         return Map.of("statusCode", 303, "headers", Map.of("location", "/", "cache-control", "no-store"),
                 "cookies", List.of(cookie), "body", "");
+    }
+
+    private boolean allowed(String route, Map<String, Object> event) {
+        if (READ.contains(route)) return true;
+        String origin = System.getenv("REPLAY_ORIGIN");
+        if (origin == null || origin.isBlank()) return false;
+        if ("GET /replay".equals(route)) return true;
+        return "POST /replay".equals(route) && event.get("headers") instanceof Map<?, ?> headers
+                && origin.equals(headers.get("origin"));
     }
 
     private boolean validCookie(Map<String, Object> event) {

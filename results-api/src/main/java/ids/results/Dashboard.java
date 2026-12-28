@@ -220,7 +220,7 @@ final class Dashboard {
 
     private static String encode(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
 
-    private static String escape(String s) {
+    static String escape(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
@@ -238,15 +238,17 @@ final class Dashboard {
         return args;
     }
 
-    private static void page(HttpExchange exchange, int status, boolean live, String content) throws IOException {
+    static void page(HttpExchange exchange, int status, boolean live, String content) throws IOException {
+        String action = ReplayPanel.enabled() ? (exchange.getRequestURI().getPath().equals("/replay")
+                ? link("/", "← Browse replays") : "<a class=\"button start-replay\" href=\"/replay\">Start replay</a>") : "";
         String html = """
                 <!doctype html>
                 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
                 %s<title>Analyst dashboard · UG-31</title><link rel="stylesheet" href="/dashboard.css"></head>
                 <body><header><div class="wrap brand"><span class="mark" aria-hidden="true"></span>
                 <strong>UG-31</strong><span class="divider" aria-hidden="true"></span>Cloud IDS</div></header>
-                <main class="wrap"><h1>Analyst dashboard</h1>%s</main></body></html>
-                """.formatted(live ? "<meta http-equiv=\"refresh\" content=\"10\">" : "", content);
+                <main class="wrap"><div class="dashboard-heading"><h1>Analyst dashboard</h1>%s</div>%s</main></body></html>
+                """.formatted(live ? "<meta http-equiv=\"refresh\" content=\"10\">" : "", action, content);
         exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
         send(exchange, status, "text/html; charset=utf-8", html.getBytes(StandardCharsets.UTF_8));
     }

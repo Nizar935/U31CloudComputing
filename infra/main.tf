@@ -254,7 +254,7 @@ resource "aws_ecs_task_definition" "worker" {
     name      = "worker"
     image     = "${aws_ecr_repository.worker.repository_url}:${var.image_tag}"
     essential = true
-    environment = [
+    environment = concat([
       { name = "QUEUE_URL", value = aws_sqs_queue.records.url },
       { name = "TABLE_NAME", value = aws_dynamodb_table.results.name },
       { name = "AWS_REGION", value = var.region },
@@ -262,7 +262,11 @@ resource "aws_ecs_task_definition" "worker" {
       { name = "MODEL_KEY", value = aws_s3_object.model[var.model_version].key },
       { name = "MODEL_SHA256", value = aws_s3_object.model[var.model_version].source_hash },
       { name = "MODEL_VERSION", value = var.model_version },
-    ]
+      ], local.replay_enabled ? [
+      { name = "SECOND_MODEL_VERSION", value = local.other_model },
+      { name = "SECOND_MODEL_KEY", value = aws_s3_object.model[local.other_model].key },
+      { name = "SECOND_MODEL_SHA256", value = aws_s3_object.model[local.other_model].source_hash }
+    ] : [])
     logConfiguration = {
       logDriver = "awslogs"
       options = {

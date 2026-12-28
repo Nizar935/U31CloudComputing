@@ -1,4 +1,4 @@
-# A separate read-only address for a short demo. The original API still uses AWS_IAM.
+# A separate session address. The original API still uses AWS_IAM.
 variable "browser_access" {
   type = object({
     code_sha256 = string
@@ -77,10 +77,10 @@ resource "aws_lambda_function" "browser" {
     }
   }
   environment {
-    variables = {
+    variables = merge({
       CODE_SHA256 = var.browser_access.code_sha256
       EXPIRES_AT  = var.browser_access.expires_at
-    }
+    }, local.replay_enabled ? { REPLAY_ORIGIN = aws_apigatewayv2_api.browser[0].api_endpoint } : {})
   }
 }
 

@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
+import java.util.function.IntConsumer;
 
 public final class TrafficReplay {
     // The four raw CSVs have no header. Column 44's name in the feature guide contains a stray space.
@@ -39,6 +40,12 @@ public final class TrafficReplay {
 
     static int replay(String[] args, BiFunction<URI, String, HttpRequest> requestFactory)
             throws IOException, InterruptedException {
+        return replay(args, requestFactory, null, count -> {});
+    }
+
+    static int replay(String[] args, BiFunction<URI, String, HttpRequest> requestFactory,
+                      String model, IntConsumer progress)
+            throws IOException, InterruptedException {
         if (args.length < 4 || args.length > 5) {
             System.err.println("Usage: TrafficReplay <raw.csv> <run-id> <limit> <records-per-second> [endpoint]");
             return 2;
@@ -65,7 +72,7 @@ public final class TrafficReplay {
                     line = line.substring(1);
                 }
                 String id = file.getFileName() + ":" + (rows + 1);
-                String payload = payload(runId, id, line);
+                String payload = payload(runId, id, line, model);
                 if (rows > 0) {
                     TimeUnit.NANOSECONDS.sleep(interval - (System.nanoTime() - lastStart));
                 }
@@ -80,6 +87,7 @@ public final class TrafficReplay {
                     int status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
                     if (status == 202) {
                         accepted++;
+                        progress.accept(accepted);
                     } else {
                         System.err.printf("%s returned HTTP %d%n", id, status);
                         if (status == 401 || status == 403) break;
@@ -98,7 +106,7 @@ public final class TrafficReplay {
         return 0;
     }
 
-    private static String payload(String runId, String id, String line) {
+    private static String payload(String runId, String id, String line, String model) {
         String[] cells = line.split(",", -1);
         if (cells.length != FEATURES.length + 2) {
             throw new IllegalArgumentException(id + ": expected a headerless 49-column UNSW-NB15 traffic row.");
@@ -112,7 +120,8 @@ public final class TrafficReplay {
         for (int i = 0; i < FEATURES.length; i++) {
             features.add(quote(FEATURES[i]) + ":" + quote(cells[i].trim()));
         }
-        return "{\"runId\":" + quote(runId) + ",\"recordId\":" + quote(id) + ",\"features\":" + features + "}";
+        String choice = model == null ? "" : ",\"modelVersion\":" + quote(model);
+        return "{\"runId\":" + quote(runId) + ",\"recordId\":" + quote(id) + choice + ",\"features\":" + features + "}";
     }
 
     private static String quote(String value) {

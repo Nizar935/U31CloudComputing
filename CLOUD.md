@@ -51,13 +51,22 @@ terraform -chdir=infra apply
 terraform -chdir=infra output -raw browser_login
 ```
 
-Open the login address and paste the value of `$code`. Keep the code out of screenshots and recordings. It gives read-only access until the session expires. The timer starts when we generate the code. If the browser shows Forbidden, go back to `/login`.
+Open the login address and paste the value of `$code`. Keep the code out of screenshots and recordings. The session is read-only by default. The timer starts when we generate the code. If the browser shows Forbidden, go back to `/login`.
+
+### Starting replays from the dashboard
+
+For a replay session, use `$code = ./infra/New-DashboardSession.ps1 -Minutes 30 -EnableReplay` in place of the code command above. Use the same updated commit tag for both images and build the ingestion jar too. The script prepares the first 1,000 rows from `UNSW-NB15_4.csv`. Terraform uploads this sample to the private model bucket for the session.
+
+Click **Start replay**, choose a model, the number of rows and the target rate. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
+
+The page shows how many rows the API accepted and how many predictions were stored. Refresh to check the last few results, then open either run. Only the current session tracks sender progress. Stored predictions stay in DynamoDB. These sample rows are for checking the pipeline. Use the held-out split for accuracy comparisons.
 
 Expiry locks the page. The AWS services keep running until we shut them down. Clear the session settings below, set `run_services = false` and follow step 5 above.
 
 ```powershell
 Remove-Variable code
 Remove-Item Env:TF_VAR_browser_access
+Remove-Item Env:TF_VAR_enable_replay
 ```
 
 ## Building the images in AWS

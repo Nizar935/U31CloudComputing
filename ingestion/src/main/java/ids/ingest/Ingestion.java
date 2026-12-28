@@ -54,8 +54,12 @@ final class Ingestion {
         } catch (IOException e) {
             return error(400, "Invalid JSON");
         }
-        if (record == null || !record.isObject() || record.size() != 3) {
+        if (record == null || !record.isObject() || record.size() != (record.has("modelVersion") ? 4 : 3)) {
             return error(400, "Send runId, recordId and features");
+        }
+        if (record.has("modelVersion") && !Set.of("all-features", "selected-features")
+                .contains(record.path("modelVersion").asText(""))) {
+            return error(400, "Unknown model version");
         }
         if (!isId(record.path("runId"), 2048)) {
             return error(400, "runId must be a non-blank string of at most 2048 UTF-8 bytes");

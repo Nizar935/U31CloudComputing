@@ -40,6 +40,10 @@ run "session" {
     error_message = "Starting a dashboard alone must keep browser sign-in disabled."
   }
   assert {
+    condition     = length(aws_apigatewayv2_route.replay) == 0 && length(aws_iam_role_policy.replay) == 0 && length(aws_s3_object.replay) == 0 && length(local.sender) == 0
+    error_message = "Replay needs an explicit browser session. Do not upload data or grant sending permissions by default."
+  }
+  assert {
     condition     = toset(aws_apigatewayv2_vpc_link.dashboard[0].subnet_ids) == toset(["subnet-0123456789abcdef0"]) && length(aws_lb.dashboard[0].subnets) == 2
     error_message = "Only the API Gateway link should use the filtered London subnets."
   }

@@ -10,6 +10,19 @@ import java.net.http.HttpResponse;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResultsHttpTest {
+    @Test void liveProgressDoesNotShowAnOutdatedCountOrHideIncompleteDelivery() {
+        assertEquals("Sending 375 records", ReplayPanel.senderProgress(true, 180, 182, 375));
+        assertEquals("200 / 375 accepted", ReplayPanel.senderProgress(true, 200, 182, 375));
+        assertEquals("374 / 375 accepted", ReplayPanel.senderProgress(false, 374, 375, 375));
+    }
+
+    @Test void replayFormAcceptsOnlyItsFourFields() {
+        String form = "token=abc&model=both&count=20&rate=5";
+        assertEquals(20, ReplayPanel.parse(form).get("count"));
+        assertThrows(IllegalArgumentException.class, () -> ReplayPanel.parse(form + "&rate=20"));
+        assertThrows(IllegalArgumentException.class, () -> ReplayPanel.parse(form + "&endpoint=other"));
+        assertTrue(ReplayPanel.form("abc").contains("value=\"both\""));
+    }
     @Test void reportsStoreOutageAndKeepsServiceHealthIndependent() throws Exception {
         try (var db = ResultsApp.localClient("http://127.0.0.1:1")) {
             var server = ResultsHttp.start(new PredictionStore(db, "unused"), 0);

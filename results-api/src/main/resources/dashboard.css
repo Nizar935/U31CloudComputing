@@ -83,6 +83,20 @@ main > .button + .run-heading { margin-top: 16px; }
 .run-list, .breakdown ul { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; padding: 0; }
 .button { display: inline-flex; align-items: center; min-height: 42px; border: 1px solid #94b3a7; border-radius: 7px; background: #f3f8f5; padding: 8px 14px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; max-width: 100%; }
 .button:hover { background: #e2efe7; border-color: #497a68; }
+.dashboard-heading, .replay-run { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.dashboard-heading { margin-bottom:30px; }
+.dashboard-heading h1 { margin:0; }
+.button.start-replay { background:#19644e; color:white; border-color:#19644e; }
+.button.start-replay:hover { background:#104737; }
+.replay-panel { padding:clamp(20px, 3vw, 34px); margin-bottom:24px; border-top:4px solid #308168; }
+.replay-panel h2 { margin:6px 0; }
+.replay-controls { display:grid; grid-template-columns:2fr 1fr 1fr auto; align-items:end; gap:16px; margin:28px 0 12px; }
+.replay-controls input, .replay-controls select { display:block; width:100%; margin-top:6px; font:400 16px "Segoe UI", sans-serif; background:white; color:#193431; border:1px solid #849d90; border-radius:6px; padding:8px 12px; height:46px; }
+.replay-controls button { height:46px; }
+.replay-run { padding-top:18px; margin-top:18px; border-top:1px solid #dce4de; font-variant-numeric:tabular-nums; }
+.replay-run p, .replay-note { font-size:14px; overflow-wrap:anywhere; }
+@media(max-width:900px) { .replay-controls { grid-template-columns:1fr 1fr; } .replay-controls label:first-of-type, .replay-controls button { grid-column:1/-1; } }
+@media(max-width:480px) { .replay-controls { grid-template-columns:1fr; } .replay-run div { width:100%; } }
 .actions { gap: 8px; }
 .button.record-link { min-height: 30px; padding: 3px 10px; font-size: 13px; }
 .status-filter .flagged-filter[aria-current] { color: #713710; background: #ffead7; border-color: #c9824f; }

@@ -140,11 +140,11 @@ resource "aws_ecs_task_definition" "dashboard" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = "256"
-  memory                   = "512"
+  memory                   = local.replay_enabled ? "1024" : "512"
   execution_role_arn       = aws_iam_role.service["execution"].arn
   task_role_arn            = aws_iam_role.service["dashboard"].arn
 
-  container_definitions = jsonencode([{
+  container_definitions = jsonencode(concat([{
     name         = "dashboard"
     image        = "${aws_ecr_repository.dashboard.repository_url}:${var.dashboard.image_tag}"
     essential    = true
@@ -152,6 +152,7 @@ resource "aws_ecs_task_definition" "dashboard" {
     environment = [
       { name = "RESULTS_BACKEND", value = "aws" },
       { name = "RESULTS_TABLE", value = aws_dynamodb_table.results.name },
+      { name = "REPLAY_ENABLED", value = tostring(local.replay_enabled) },
       { name = "AWS_REGION", value = var.region }
     ]
     logConfiguration = {
@@ -162,7 +163,7 @@ resource "aws_ecs_task_definition" "dashboard" {
         awslogs-stream-prefix = "dashboard"
       }
     }
-  }])
+  }], local.sender))
 }
 
 resource "aws_ecs_service" "dashboard" {
@@ -174,7 +175,7 @@ resource "aws_ecs_service" "dashboard" {
   launch_type                       = "FARGATE"
   wait_for_steady_state             = true
   health_check_grace_period_seconds = 60
-  depends_on                        = [aws_iam_role_policy.service, aws_lb_listener.dashboard, aws_vpc_security_group_egress_rule.dashboard_lb]
+  depends_on                        = [aws_iam_role_policy.service, aws_iam_role_policy.replay, aws_lb_listener.dashboard, aws_vpc_security_group_egress_rule.dashboard_lb]
 
   deployment_circuit_breaker {
     enable   = true
