@@ -87,7 +87,9 @@ public final class ReplayServer {
         if (!Instant.now().plusSeconds(seconds + 5).isBefore(deadline)) return 422;
 
         String batch = UUID.randomUUID().toString().substring(0, 12);
-        var runs = versions.stream().map(v -> new Run(v + "-" + batch, v, 0)).toList();
+        // Keep the requested size and rate available after the sender session ends.
+        String suffix = versions.size() == 2 ? batch + "-n" + request.count() + "-r" + request.rate() : batch;
+        var runs = versions.stream().map(v -> new Run(v + "-" + suffix, v, 0)).toList();
         state = new State(UUID.randomUUID().toString(), "sending", request.count(), request.rate(), runs);
         executor.execute(() -> send(request, runs));
         return 202;

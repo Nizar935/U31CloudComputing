@@ -48,6 +48,16 @@ final class Dashboard {
         String retry = "/";
         try {
             var args = parameters(exchange.getRequestURI().getRawQuery());
+            if (args.containsKey("compare")) {
+                if (!Set.of("compare", "count").containsAll(args.keySet())) {
+                    throw new IllegalArgumentException("Invalid comparison address.");
+                }
+                var pair = ReplayComparison.parse(args.get("compare"), args.get("count"));
+                retry = pair.url();
+                page(exchange, 200, false, pair.render(store));
+                return;
+            }
+            if (args.containsKey("count")) throw new IllegalArgumentException("Choose a pair of replays first.");
             String run = args.get("run");
             if (run == null && (args.isEmpty() || args.keySet().equals(Set.of("afterRun", "afterRecord")))) {
                 var after = args.isEmpty() ? null : new PredictionStore.RunKey(args.get("afterRun"), args.get("afterRecord"));
@@ -79,7 +89,8 @@ final class Dashboard {
                 return;
             }
             var results = store.recent(run, PAGE_SIZE, after);
-            page(exchange, 200, live, view(run, latest, position, results, live, cursor != null, status));
+            String compare = ReplayComparison.control(run, store, !results.results().isEmpty() && !live);
+            page(exchange, 200, live, view(run, latest, position, results, live, cursor != null, status, compare));
         } catch (IllegalArgumentException e) {
             page(exchange, 400, false, notice(e.getMessage(), "/"));
         } catch (SdkException e) {
@@ -122,7 +133,7 @@ final class Dashboard {
     }
 
     private static String view(String run, String runUrl, String position, PredictionStore.Page page,
-                               boolean live, boolean older, String status) throws IOException {
+                               boolean live, boolean older, String status, String compare) throws IOException {
         var rows = page.results();
         String latest = filterUrl(runUrl, status);
         String current = latest + position;
@@ -131,7 +142,8 @@ final class Dashboard {
         StringBuilder html = new StringBuilder();
         html.append(live ? link(latest + "#lookup", "Pause to look up an ID") : lookup(run, ""));
         html.append("<section class=\"run-heading\"><div>").append(link("/", "← All replays"))
-                .append("<span class=\"label\">Traffic replay</span><h2>").append(escape(run)).append("</h2></div></section>");
+                .append("<span class=\"label\">Traffic replay</span><h2>").append(escape(run)).append("</h2></div>")
+                .append(compare).append("</section>");
         html.append("<dl class=\"metrics\" aria-label=\"Counts on this page\">")
                 .append(metric("Records on this page", rows.size(), ""))
                 .append(metric("Flagged on this page", flagged, "flag"))
@@ -214,7 +226,7 @@ final class Dashboard {
                 + "</p>" + link(retry, retry.equals("/") ? "Open a run" : "Try again") + "</section>";
     }
 
-    private static String link(String href, String title) {
+    static String link(String href, String title) {
         return "<a class=\"button\" href=\"" + escape(href) + "\">" + title + "</a>";
     }
 
@@ -230,7 +242,8 @@ final class Dashboard {
         if (query == null || query.isEmpty()) return args;
         for (String part : query.split("&", -1)) {
             var pair = part.split("=", 2);
-            if (pair.length != 2 || !Set.of("run", "record", "cursor", "live", "status", "afterRun", "afterRecord").contains(pair[0])
+            if (pair.length != 2 || !Set.of("run", "record", "cursor", "live", "status", "afterRun", "afterRecord",
+                    "compare", "count").contains(pair[0])
                     || args.putIfAbsent(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8)) != null) {
                 throw new IllegalArgumentException("Invalid dashboard address.");
             }

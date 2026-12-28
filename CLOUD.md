@@ -61,6 +61,8 @@ Click **Start replay**, choose a model, the number of rows and the target rate. 
 
 The page shows how many rows the API accepted and how many predictions were stored. Refresh to check the last few results, then open either run. Only the current session tracks sender progress. Stored predictions stay in DynamoDB. These sample rows are for checking the pipeline. Use the held-out split for accuracy comparisons.
 
+After choosing **Both models**, click **Compare models** on the replay page or open either saved run. For older pairs, enter the original number of records per run. The table checks both sets of row IDs and model versions before showing timings. Click a class under **Prediction differences** to open that record. Latency includes time in SQS and stops just before the database write.
+
 Expiry locks the page. The AWS services keep running until we shut them down. Clear the session settings below, set `run_services = false` and follow step 5 above.
 
 ```powershell

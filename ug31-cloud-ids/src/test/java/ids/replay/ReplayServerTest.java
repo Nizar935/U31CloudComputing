@@ -27,6 +27,8 @@ class ReplayServerTest {
             assertEquals(List.of("all-features", "selected-features"),
                     server.state().runs().stream().map(ReplayServer.Run::version).toList());
             assertEquals(2, ids.stream().distinct().count());
+            assertTrue(ids.get(0).endsWith("-n10-r2"));
+            assertEquals(ids.get(0).replace("all-features-", "selected-features-"), ids.get(1));
             assertTrue(server.state().runs().stream().allMatch(run -> run.accepted() == 10));
         } finally { pool.shutdownNow(); }
     }

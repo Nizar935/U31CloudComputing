@@ -84,7 +84,7 @@ public final class PredictionStore {
         return db.queryPaginator(r -> r.tableName(table).indexName(BY_TIME).keyConditionExpression("runId = :run")
                 .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true).limit(100)
                 .expressionAttributeNames(Map.of("#flag", "alert"))
-                .projectionExpression("recordId, modelVersion, #flag, queuedAtMillis, storedAtMillis, latencyMs")).items();
+                .projectionExpression("recordId, modelVersion, predictedClass, #flag, queuedAtMillis, storedAtMillis, latencyMs")).items();
     }
 
     public Optional<Result> get(String runId, String recordId) {

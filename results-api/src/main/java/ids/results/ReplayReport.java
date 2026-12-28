@@ -4,10 +4,16 @@ import java.util.BitSet;
 import java.util.LongSummaryStatistics;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 record ReplayReport(String run, int expected, int matched, long unexpected, long flagged, String model,
                     boolean mixedModels, LongSummaryStatistics latency, long windowMillis) {
     static ReplayReport read(PredictionStore store, String run, String filename, int expected) {
+        return read(store, run, filename, expected, (number, prediction) -> {});
+    }
+
+    static ReplayReport read(PredictionStore store, String run, String filename, int expected,
+                             BiConsumer<Integer, String> onPrediction) {
         if (filename.isBlank() || expected < 1) throw new IllegalArgumentException("Supply a CSV filename and a positive sent count");
         String prefix = filename + ":";
         BitSet seen = new BitSet();
@@ -24,6 +30,7 @@ record ReplayReport(String run, int expected, int matched, long unexpected, long
                 continue;
             }
             seen.set(n - 1);
+            onPrediction.accept(n, row.get("predictedClass").s());
             String version = row.get("modelVersion").s();
             if (model == null) model = version;
             mixed |= !Objects.equals(model, version);
@@ -54,19 +61,23 @@ record ReplayReport(String run, int expected, int matched, long unexpected, long
 
     boolean complete() { return matched == expected && unexpected == 0; }
 
+    boolean timed() { return complete() && !mixedModels && latency.getCount() == expected; }
+
+    double throughput() { return expected * 1000.0 / windowMillis; }
+
     void printCounts() {
         System.out.printf("Run %s | expected %d | matched %d | missing %d | unexpected %d | flagged %d%n",
                 run, expected, matched, expected - matched, unexpected, flagged);
     }
 
     void printTiming() {
-        if (!complete() || mixedModels || latency.getCount() != expected) {
+        if (!timed()) {
             throw new IllegalStateException("Timing unavailable for " + run + ": need all expected IDs, one model and a valid queue timestamp and latency for every row (timed "
                     + latency.getCount() + "/" + expected + ")");
         }
         System.out.printf(Locale.ROOT, "%s | %s | mean queue-to-prewrite %.2f ms | max %d ms | window %d ms",
                 run, model, latency.getAverage(), latency.getMax(), windowMillis);
-        if (windowMillis > 0) System.out.printf(Locale.ROOT, " | %.2f records/s", expected * 1000.0 / windowMillis);
+        if (windowMillis > 0) System.out.printf(Locale.ROOT, " | %.2f records/s", throughput());
         else System.out.print(" | rate unavailable (below clock resolution)");
         System.out.println();
     }

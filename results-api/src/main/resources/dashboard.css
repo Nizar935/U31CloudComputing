@@ -95,6 +95,25 @@ main > .button + .run-heading { margin-top: 16px; }
 .replay-controls button { height:46px; }
 .replay-run { padding-top:18px; margin-top:18px; border-top:1px solid #dce4de; font-variant-numeric:tabular-nums; }
 .replay-run p, .replay-note { font-size:14px; overflow-wrap:anywhere; }
+.run-heading { flex-wrap: wrap; }
+.run-heading > div { min-width: 0; }
+.replay-panel > .button { margin-top: 18px; }
+.compare-older { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.compare-older input { display: block; width: 100%; margin-top: 4px; }
+.compare-nav, .comparison { margin-bottom: 20px; }
+.comparison { font-variant-numeric: tabular-nums; }
+.comparison:first-of-type { border-top: 4px solid #308168; }
+.comparison h2 { margin-top: 4px; }
+.comparison tbody th { background: transparent; border-top: 1px solid #e1e8e2; }
+.comparison td, .comparison th { width: 33.33%; white-space: normal; }
+.comparison td { font-size: 16px; font-weight: 600; }
+.comparison-note { padding: 16px 24px; border-top: 1px solid #e1e8e2; font-size: 14px; }
+.comparison-note p + p { margin-top: 8px; }
+@media (max-width: 600px) {
+    .comparison table { min-width: 0; table-layout: fixed; }
+    .comparison th, .comparison td { padding: 10px; font-size: 13px; overflow-wrap: anywhere; }
+    .comparison-note { padding: 16px; }
+}
 @media(max-width:900px) { .replay-controls { grid-template-columns:1fr 1fr; } .replay-controls label:first-of-type, .replay-controls button { grid-column:1/-1; } }
 @media(max-width:480px) { .replay-controls { grid-template-columns:1fr; } .replay-run div { width:100%; } }
 .actions { gap: 8px; }

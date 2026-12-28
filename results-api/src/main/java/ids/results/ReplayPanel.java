@@ -84,6 +84,9 @@ final class ReplayPanel {
                     .append("<a class=\"button\" href=\"/?run=").append(escape(run.id()))
                     .append(report.complete() ? "" : "&amp;live=1").append("\">View predictions →</a></article>");
             }
+            if (state.runs().size() == 2) {
+                html.append(ReplayComparison.control(state.runs().get(0).id(), store, false));
+            }
             html.append("</section>");
         }
         if (!sending) html.append(form(state.token()));
