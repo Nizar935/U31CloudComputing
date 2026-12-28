@@ -36,6 +36,10 @@ run "session" {
     model_version = "all-features"
   }
   assert {
+    condition     = length(aws_apigatewayv2_api.browser) == 0 && length(aws_lambda_function.browser) == 0 && output.browser_login == null
+    error_message = "Starting a dashboard alone must keep browser sign-in disabled."
+  }
+  assert {
     condition     = toset(aws_apigatewayv2_vpc_link.dashboard[0].subnet_ids) == toset(["subnet-0123456789abcdef0"]) && length(aws_lb.dashboard[0].subnets) == 2
     error_message = "Only the API Gateway link should use the filtered London subnets."
   }
@@ -51,6 +55,14 @@ run "session" {
     condition     = length(aws_iam_role.service) == 4 && !contains(local.policies.dashboard[0].Action, "dynamodb:PutItem")
     error_message = "The dashboard needs its own read-only role."
   }
+}
+
+run "reject_plaintext_browser_code" {
+  command = plan
+  variables {
+    browser_access = { code_sha256 = "invalid", expires_at = "2027-01-01T12:00:00Z" }
+  }
+  expect_failures = [var.browser_access]
 }
 
 run "worker_only" {

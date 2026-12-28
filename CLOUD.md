@@ -36,8 +36,29 @@ A plan previews changes. Applying it can use credits even with the workers switc
 1. The first deployment uses `run_services = false`. This sets up the private model bucket, both model files, the image repositories, queues, results table and service permissions. There are no running tasks, dashboard load balancer or replay route.
 2. Use the CodeBuild steps below to put both images in ECR. If the commit is already there we can reuse its tag.
 3. Set `run_services = true` in `infra/terraform.tfvars`. Set `image_tag` to the worker tag and `dashboard = { image_tag = "your-commit-tag" }` for the dashboard. Leaving out `dashboard` runs the workers alone. Review the plan before applying.
-4. Wait for ECS to stabilise before sending rows. The dashboard endpoint requires AWS-signed requests. Opening it in a normal browser tab without signing in through an application won't work yet.
+4. Wait for ECS to stabilise before sending rows. The main dashboard endpoint requires AWS-signed requests. For browser access, follow the sign-in steps below before applying the plan.
 5. When the test finishes, stop sending records and check that both waiting and in-flight messages reach zero. Check the dead-letter queue too. Set `run_services = false`, review and apply the plan. Check that ECS tasks and the load balancer are gone. Storage, logs and images remain and can still use credits.
+
+## Opening the dashboard in a browser
+
+For a demo, set both image tags and enable the services as above. Run these in the same PowerShell window from the root. The first command builds the Java sign-in function.
+
+```powershell
+mvn -f results-api/pom.xml verify
+$code = ./infra/New-DashboardSession.ps1 -Minutes 30
+terraform -chdir=infra plan
+terraform -chdir=infra apply
+terraform -chdir=infra output -raw browser_login
+```
+
+Open the login address and paste the value of `$code`. Keep the code out of screenshots and recordings. It gives read-only access until the session expires. The timer starts when we generate the code. If the browser shows Forbidden, go back to `/login`.
+
+Expiry locks the page. The AWS services keep running until we shut them down. Clear the session settings below, set `run_services = false` and follow step 5 above.
+
+```powershell
+Remove-Variable code
+Remove-Item Env:TF_VAR_browser_access
+```
 
 ## Building the images in AWS
 
