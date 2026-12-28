@@ -198,10 +198,23 @@ output "dashboard_ecr_url" {
   value = aws_ecr_repository.dashboard.repository_url
 }
 
+# API Gateway VPC links support three London zones. Zone letters vary by account.
+data "aws_subnets" "london_link" {
+  count = var.region == "eu-west-2" ? local.dashboard_count : 0
+  filter {
+    name   = "subnet-id"
+    values = data.aws_subnets.default.ids
+  }
+  filter {
+    name   = "availability-zone-id"
+    values = ["euw2-az1", "euw2-az2", "euw2-az3"]
+  }
+}
+
 resource "aws_apigatewayv2_vpc_link" "dashboard" {
   count              = local.dashboard_count
   name               = local.dashboard_name
-  subnet_ids         = data.aws_subnets.default.ids
+  subnet_ids         = var.region == "eu-west-2" ? data.aws_subnets.london_link[0].ids : data.aws_subnets.default.ids
   security_group_ids = [aws_security_group.gateway[0].id]
 }
 

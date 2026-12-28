@@ -6,7 +6,8 @@ COPY src/main ./src/main
 COPY src/test ./src/test
 RUN mvn -B -ntp verify
 
-FROM gcr.io/distroless/java17-debian13:nonroot
+FROM eclipse-temurin:17-jre-alpine-3.24
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY --from=build /build/target/results-api.jar ./results-api.jar
 USER 10001:10001

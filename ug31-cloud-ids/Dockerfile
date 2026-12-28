@@ -15,7 +15,8 @@ COPY src ./src
 RUN mvn -B -q -DskipTests package
 
 # ---- Stage 2: run ----
-FROM gcr.io/distroless/java17-debian13:nonroot
+FROM eclipse-temurin:17-jre-alpine-3.24
+RUN apk upgrade --no-cache
 WORKDIR /app
 COPY --from=build /src/target/cloud-ids.jar /app/app.jar
 COPY --from=build /src/target/lib /app/lib

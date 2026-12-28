@@ -26,10 +26,18 @@ run "idle" {
 
 run "session" {
   command = plan
+  override_data {
+    target = data.aws_subnets.london_link
+    values = { ids = ["subnet-0123456789abcdef0"] }
+  }
   variables {
     run_services  = true
     dashboard     = { image_tag = "test1234" }
     model_version = "all-features"
+  }
+  assert {
+    condition     = toset(aws_apigatewayv2_vpc_link.dashboard[0].subnet_ids) == toset(["subnet-0123456789abcdef0"]) && length(aws_lb.dashboard[0].subnets) == 2
+    error_message = "Only the API Gateway link should use the filtered London subnets."
   }
   assert {
     condition     = aws_apigatewayv2_route.post_records[0].authorization_type == "AWS_IAM" && aws_lb.dashboard[0].internal && length(aws_apigatewayv2_route.dashboard) == 2 && alltrue([for route in aws_apigatewayv2_route.dashboard : route.authorization_type == "AWS_IAM"])
