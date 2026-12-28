@@ -51,9 +51,9 @@ public final class ReplayServer {
         String bucket = System.getenv("REPLAY_BUCKET");
         String endpoint = System.getenv("RECORDS_ENDPOINT");
         Instant deadline = Instant.parse(System.getenv("REPLAY_EXPIRES"));
-        Path file = Files.createTempDirectory("replay").resolve("UNSW-NB15_4.csv");
+        Path file = Files.createTempDirectory("replay").resolve("heldout-42.csv");
         try (var s3 = S3Client.create()) {
-            s3.getObject(r -> r.bucket(bucket).key("replay/UNSW-NB15_4.csv"), file);
+            s3.getObject(r -> r.bucket(bucket).key("replay/heldout-42.csv"), file);
         }
         var credentials = DefaultCredentialsProvider.builder().build();
         var pool = Executors.newSingleThreadExecutor();
@@ -68,6 +68,7 @@ public final class ReplayServer {
         }, pool, deadline);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 8082), 0);
         server.createContext("/replay", replay::handle);
+        server.createContext("/scores", ReplayScores.load(file)::handle);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop(0);
             pool.shutdownNow();
@@ -86,7 +87,7 @@ public final class ReplayServer {
         long seconds = (long) Math.ceil((double) request.count() / request.rate()) * versions.size();
         if (!Instant.now().plusSeconds(seconds + 5).isBefore(deadline)) return 422;
 
-        String batch = UUID.randomUUID().toString().substring(0, 12);
+        String batch = "h42-" + UUID.randomUUID().toString().substring(0, 12);
         // Keep the requested size and rate available after the sender session ends.
         String suffix = versions.size() == 2 ? batch + "-n" + request.count() + "-r" + request.rate() : batch;
         var runs = versions.stream().map(v -> new Run(v + "-" + suffix, v, 0)).toList();

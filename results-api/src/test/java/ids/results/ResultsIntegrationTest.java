@@ -269,6 +269,22 @@ class ResultsIntegrationTest {
         assertTrue(ReplayComparison.parse(batch, "2").render(store).contains("Comparison unavailable"));
     }
 
+    @Test void heldOutPairsNeverUseRowsFromTheOriginalDemo() {
+        var batch = "h42-01234567-abc-n1-r5";
+        var all = "all-features-" + batch;
+        var selected = "selected-features-" + batch;
+        var pair = ReplayComparison.parse(batch, null);
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse("h42-01234567-abc", "1"));
+        assertTrue(ReplayComparison.control(all, store, false).contains("?compare=" + batch));
+        store.save(all, "heldout-42.csv:1", "all-features", "Normal");
+        store.save(selected, "heldout-42.csv:1", "selected-features", "Generic");
+        String page = pair.render(store);
+        assertTrue(page.contains("Held-out sample") && page.contains("heldout-42.csv:1"));
+        assertFalse(page.contains("may include training"));
+        store.save(selected, "UNSW-NB15_4.csv:1", "selected-features", "Generic");
+        assertTrue(pair.render(store).contains("Comparison unavailable"));
+    }
+
     private static HttpResponse<String> get(String url) throws Exception {
         return HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(url)).GET().build(),
                 HttpResponse.BodyHandlers.ofString());

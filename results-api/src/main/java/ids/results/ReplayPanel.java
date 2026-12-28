@@ -24,6 +24,25 @@ final class ReplayPanel {
 
     static boolean enabled() { return "true".equals(System.getenv("REPLAY_ENABLED")); }
 
+    record Score(double accuracy, double precision, double recall, double f1, Double macroFar) {}
+    record Report(Score baseline, Score selected, List<String> actual, List<String> missing) {}
+
+    static Report scores(String[] baseline, String[] selected) {
+        if (!enabled()) return null;
+        try {
+            var input = ResultsHttp.JSON.writeValueAsBytes(Map.of("baseline", baseline, "selected", selected));
+            var request = HttpRequest.newBuilder(SENDER.resolve("/scores")).timeout(Duration.ofSeconds(3))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(input)).build();
+            var response = CLIENT.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            if (response.statusCode() != 200) return null;
+            var report = ResultsHttp.JSON.readValue(response.body(), Report.class);
+            return report.actual().size() == baseline.length ? report : null;
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
     static void handle(HttpExchange exchange, PredictionStore store) throws IOException {
         boolean post = "POST".equals(exchange.getRequestMethod());
         if (!post && !"GET".equals(exchange.getRequestMethod())) {
@@ -74,7 +93,7 @@ final class ReplayPanel {
                 .append("<p>Target rate ").append(state.rate()).append(" records/s per run. ")
                 .append("Accepted records may still be waiting for a prediction.</p>");
             for (var run : state.runs()) {
-                var report = ReplayReport.read(store, run.id(), "UNSW-NB15_4.csv", state.count());
+                var report = ReplayReport.read(store, run.id(), "heldout-42.csv", state.count());
                 html.append("<article class=\"replay-run\"><div><strong>")
                     .append("all-features".equals(run.version()) ? "All features" : "GOA-GA selected features")
                     .append("</strong><p>").append(escape(run.id())).append("</p></div>")
@@ -118,8 +137,8 @@ final class ReplayPanel {
     static String form(String token) {
         return """
                 <section class="panel replay-panel">
-                <div class="label">UNSW-NB15 · File 4</div><h2>Start a traffic replay</h2>
-                <p>Send the first rows from the AWS sample. Both models use the same rows in order, with a separate run ID for each.</p>
+                <div class="label">UNSW-NB15 · Held-out test data · Seed 42</div><h2>Start a traffic replay</h2>
+                <p>Both models receive the same test rows in order, with a separate run ID for each. Choose both to compare accuracy and timing.</p>
                 <form method="post" action="/replay" class="replay-controls">
                 <input type="hidden" name="token" value="%s">
                 <label>Detection model<select name="model">
@@ -129,7 +148,7 @@ final class ReplayPanel {
                 <label>Records per run<input type="number" name="count" min="1" max="1000" value="10" required></label>
                 <label>Records per second<input type="number" name="rate" min="1" max="50" value="2" required></label>
                 <button type="submit">Start replay</button></form>
-                <p class="replay-note">1–1,000 records · 1–50 records/s requested. Use this sample for checking the pipeline. It may include training rows.</p>
+                <p class="replay-note">1–1,000 records · 1–50 records/s requested. Each run starts at the same point in the shuffled test sample.</p>
                 </section>
                 """.formatted(escape(token));
     }

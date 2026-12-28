@@ -7,14 +7,14 @@ import static ids.results.Dashboard.escape;
 import static ids.results.Dashboard.link;
 
 record ReplayComparison(String batch, int count, int rate) {
-    private static final String FILE = "UNSW-NB15_4.csv";
     private static final String ALL = "all-features";
     private static final String SELECTED = "selected-features";
-    private static final Pattern BATCH = Pattern.compile("[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,3})-r([1-9][0-9]?))?");
+    private static final Pattern BATCH = Pattern.compile("(?:h42-)?[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,3})-r([1-9][0-9]?))?");
 
     static ReplayComparison parse(String batch, String originalCount) {
         var match = BATCH.matcher(batch);
-        if (!match.matches() || (match.group(1) != null && originalCount != null)) {
+        if (!match.matches() || (match.group(1) != null && originalCount != null)
+                || (batch.startsWith("h42-") && match.group(1) == null)) {
             throw new IllegalArgumentException("Choose a paired replay from the dashboard.");
         }
         String size = match.group(1) == null ? originalCount : match.group(1);
@@ -38,7 +38,7 @@ record ReplayComparison(String batch, int count, int rate) {
         if (match.group(1) != null) return link("/?compare=" + batch, "Compare models");
 
         // Older paired IDs did not record the original count. Never assume two partial runs are complete.
-        if (!checkOlderPair || store.recent((all ? SELECTED : ALL) + "-" + batch, 1, null).results().isEmpty()) {
+        if (!checkOlderPair || batch.startsWith("h42-") || store.recent((all ? SELECTED : ALL) + "-" + batch, 1, null).results().isEmpty()) {
             return "";
         }
         return """
@@ -51,15 +51,17 @@ record ReplayComparison(String batch, int count, int rate) {
 
     String render(PredictionStore store) {
         String[] baseline = new String[count], selected = new String[count];
-        var a = ReplayReport.read(store, ALL + "-" + batch, FILE, count, (n, label) -> baseline[n - 1] = label);
-        var b = ReplayReport.read(store, SELECTED + "-" + batch, FILE, count, (n, label) -> selected[n - 1] = label);
+        boolean heldOut = batch.startsWith("h42-");
+        String file = heldOut ? "heldout-42.csv" : "UNSW-NB15_4.csv";
+        var a = ReplayReport.read(store, ALL + "-" + batch, file, count, (n, label) -> baseline[n - 1] = label);
+        var b = ReplayReport.read(store, SELECTED + "-" + batch, file, count, (n, label) -> selected[n - 1] = label);
         String heading = """
                 <nav class="actions compare-nav" aria-label="Replay navigation">%s%s%s</nav>
                 <section class="panel comparison"><div class="table-head"><div>
-                <span class="label">UNSW-NB15 · File 4 · %s</span><h2>Model comparison</h2>
+                <span class="label">UNSW-NB15 · %s · %s</span><h2>Model comparison</h2>
                 <p>%d records per model · %s</p></div>%s</div>
                 """.formatted(link("/", "← All replays"), link("/?run=" + a.run(), "All features"),
-                link("/?run=" + b.run(), "GOA-GA selected features"), batch, count,
+                link("/?run=" + b.run(), "GOA-GA selected features"), heldOut ? "Held-out sample · Seed 42" : "File 4", batch, count,
                 rate == 0 ? "Count entered manually · Original rate unknown" : "Target " + rate + " records/s",
                 link(url(), "Refresh"));
 
@@ -74,13 +76,16 @@ record ReplayComparison(String batch, int count, int rate) {
                     """.formatted(a.matched(), count, b.matched(), count, reason);
         }
 
+        var scores = heldOut ? ReplayPanel.scores(baseline, selected) : null;
         var rows = new StringBuilder();
         int differences = 0;
         for (int i = 0; i < count; i++) {
             if (baseline[i].equals(selected[i])) continue;
             differences++;
-            String id = FILE + ":" + (i + 1);
-            rows.append("<tr><th scope=\"row\" class=\"id\">").append(FILE).append(":<wbr>").append(i + 1).append("</th><td>")
+            String id = file + ":" + (i + 1);
+            rows.append("<tr><th scope=\"row\" class=\"id\">").append(file).append(":<wbr>").append(i + 1);
+            if (scores != null) rows.append("<br>Actual · ").append(escape(scores.actual().get(i)));
+            rows.append("</th><td>")
                     .append(prediction(a.run(), id, baseline[i])).append("</td><td>")
                     .append(prediction(b.run(), id, selected[i])).append("</td></tr>");
         }
@@ -88,6 +93,19 @@ record ReplayComparison(String batch, int count, int rate) {
         var metrics = new StringBuilder();
         metrics.append(metric("Records matched", a.matched(), b.matched()))
                 .append(metric("Flagged", a.flagged(), b.flagged()));
+        String note = "This sample may include training records. The counts below show how often the models agreed. Accuracy needs labelled, held-out records.";
+        if (heldOut) note = "Scores unavailable. Open this pair in a replay session with the verified test labels.";
+        if (scores != null) {
+            var left = scores.baseline();
+            var right = scores.selected();
+            metrics.append(metric("Accuracy", percent(left.accuracy()), percent(right.accuracy())))
+                    .append(metric("Weighted precision", percent(left.precision()), percent(right.precision())))
+                    .append(metric("Weighted recall", percent(left.recall()), percent(right.recall())))
+                    .append(metric("Weighted F1", percent(left.f1()), percent(right.f1())))
+                    .append(metric("Macro false alarm rate", percent(left.macroFar()), percent(right.macroFar())));
+            note = "Scores cover these " + count + " rows out of 128,089 held-out records. False alarm rate averages the classes present.";
+            if (!scores.missing().isEmpty()) note += " Absent classes · " + escape(String.join(", ", scores.missing())) + ".";
+        }
         if (a.timed() && b.timed()) {
             metrics.append(metric("Mean latency", ms(a.latency().getAverage()), ms(b.latency().getAverage())))
                     .append(metric("Peak latency", ms(a.latency().getMax()), ms(b.latency().getMax())))
@@ -98,12 +116,16 @@ record ReplayComparison(String batch, int count, int rate) {
                 : "Timing is unavailable because one or more records have missing or inconsistent timestamps.";
         return heading + table("Measure", metrics.toString()) + """
                 <div class="comparison-note"><p>%s</p>
-                <p>This sample may include training records. The counts below show how often the models agreed. Accuracy needs labelled, held-out records.</p></div></section>
+                <p>%s</p></div></section>
                 <section class="panel comparison"><div class="table-head"><div><h2>Prediction differences</h2>
                 <p>Same class on %d of %d records · %d different</p></div></div>%s</section>
-                """.formatted(explanation, count - differences, count, differences,
+                """.formatted(explanation, note, count - differences, count, differences,
                 differences == 0 ? "<p class=\"empty\">Both models gave the same prediction for every record.</p>"
                         : table("Record ID", rows.toString()));
+    }
+
+    private static String percent(Double value) {
+        return value == null ? "Needs two classes" : String.format(Locale.ROOT, "%.2f%%", 100 * value);
     }
 
     private static boolean invalidRun(ReplayReport report, String model) {

@@ -55,13 +55,22 @@ Open the login address and paste the value of `$code`. Keep the code out of scre
 
 ### Starting replays from the dashboard
 
-For a replay session, use `$code = ./infra/New-DashboardSession.ps1 -Minutes 30 -EnableReplay` in place of the code command above. Use the same updated commit tag for both images and build the ingestion jar too. The script prepares the first 1,000 rows from `UNSW-NB15_4.csv`. Terraform uploads this sample to the private model bucket for the session.
+For a replay session, use the commands below in place of the code command above. We need all four Git LFS files, both saved models and the same updated commit tag for both images.
+
+```powershell
+mvn -f ug31-cloud-ids/pom.xml package
+$code = ./infra/New-DashboardSession.ps1 -Minutes 30 -EnableReplay
+```
+
+The exporter repeats the sampling and 75/25 split from `results/seed42.json`. It checks both saved models against all 128,089 test records. The split groups rows by class, so we shuffle just the test indices with seed 42 before taking 1,000 rows. Terraform uploads this fixed sample to the private bucket for the session. The local `infra/.terraform/heldout-reference.csv` maps each replay ID to the original file and line, label and local predictions. Keep it out of Git.
 
 Click **Start replay**, choose a model, the number of rows and the target rate. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
 
-The page shows how many rows the API accepted and how many predictions were stored. Refresh to check the last few results, then open either run. Only the current session tracks sender progress. Stored predictions stay in DynamoDB. These sample rows are for checking the pipeline. Use the held-out split for accuracy comparisons.
+The page shows how many rows the API accepted and how many predictions were stored. Refresh to check the last few results, then open either run. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
 
-After choosing **Both models**, click **Compare models** on the replay page or open either saved run. For older pairs, enter the original number of records per run. The table checks both sets of row IDs and model versions before showing timings. Click a class under **Prediction differences** to open that record. Latency includes time in SQS and stops just before the database write.
+After choosing **Both models**, click **Compare models** on the replay page or open either saved run. The table checks both sets of row IDs and model versions before showing timings. Click a class under **Prediction differences** to open that record. Latency includes time in SQS and stops just before the database write.
+
+Runs marked `h42` use the verified test sample. Labels stay out of the API requests and queue. During replay sessions the dashboard sends stored predictions to the local scorer in the same Fargate task. It uses the experiment's weighted precision, recall and F1, and averages one-vs-rest false alarm rates across classes present. The page reports scores only for the rows replayed. Shorter runs use the same prefix each time. Older file 4 demos are for timing checks only and may need the original record count.
 
 Expiry locks the page. The AWS services keep running until we shut them down. Clear the session settings below, set `run_services = false` and follow step 5 above.
 

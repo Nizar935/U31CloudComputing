@@ -7,7 +7,7 @@ variable "enable_replay" {
 locals {
   replay_enabled = var.enable_replay && local.browser_count == 1
   other_model    = var.model_version == "selected-features" ? "all-features" : "selected-features"
-  replay_file    = "${path.module}/.terraform/UNSW-NB15_4.csv"
+  replay_file    = "${path.module}/.terraform/heldout-42.csv"
   sender = [for sample in aws_s3_object.replay : {
     name       = "replay"
     image      = "${aws_ecr_repository.worker.repository_url}:${var.image_tag}"
@@ -34,14 +34,14 @@ locals {
 resource "aws_s3_object" "replay" {
   count       = local.replay_enabled ? 1 : 0
   bucket      = aws_s3_bucket.models.id
-  key         = "replay/UNSW-NB15_4.csv"
+  key         = "replay/heldout-42.csv"
   source      = local.replay_file
   source_hash = try(filesha256(local.replay_file), null)
   depends_on  = [aws_s3_bucket_public_access_block.models]
   lifecycle {
     precondition {
-      condition     = fileexists(local.replay_file)
-      error_message = "Run New-DashboardSession.ps1 -EnableReplay to prepare the sample."
+      condition     = try(filesha256(local.replay_file), "") == "93f7bf52cc038afbeb63511212fa07f48ca1c6f35775d9bd00d8ffc2e175dc50"
+      error_message = "Run New-DashboardSession.ps1 -EnableReplay to prepare the verified seed-42 test rows."
     }
   }
 }

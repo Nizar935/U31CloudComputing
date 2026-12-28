@@ -4,12 +4,10 @@ param([ValidateRange(5, 60)] [int] $Minutes = 30, [switch] $EnableReplay)
 $ErrorActionPreference = 'Stop'
 $env:TF_VAR_enable_replay = 'false'
 if ($EnableReplay) {
-    $rows = Get-Content -LiteralPath "$PSScriptRoot/../data/UNSW-NB15_4.csv" -TotalCount 1000
-    if ($rows.Count -ne 1000 -or ($rows | Where-Object { $_.Split(',').Length -ne 49 })) {
-        throw 'Expected 1,000 UNSW-NB15 records. Check the Git LFS download.'
-    }
-    New-Item -ItemType Directory -Force -Path "$PSScriptRoot/.terraform" | Out-Null
-    [IO.File]::WriteAllLines("$PSScriptRoot/.terraform/UNSW-NB15_4.csv", [string[]] $rows, [Text.UTF8Encoding]::new($false))
+    $project = "$PSScriptRoot/../ug31-cloud-ids"
+    $classpath = "$project/target/cloud-ids.jar$([IO.Path]::PathSeparator)$project/target/lib/*"
+    & java -Xmx768m -XX:ActiveProcessorCount=3 -cp $classpath ids.data.HeldOutReplay "$PSScriptRoot/../data" $project "$PSScriptRoot/.terraform" | Out-Host
+    if ($LASTEXITCODE) { throw 'Held-out export failed. Check the worker build, both saved models and Git LFS files.' }
     $env:TF_VAR_enable_replay = 'true'
 }
 $bytes = New-Object byte[] 32
