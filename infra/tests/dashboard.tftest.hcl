@@ -11,6 +11,10 @@ mock_provider "aws" {
 run "idle" {
   command = plan
   assert {
+    condition     = length(aws_appautoscaling_policy.backlog_per_worker) == 0
+    error_message = "An idle deployment should have no scaling policy."
+  }
+  assert {
     condition     = var.region == "eu-west-2" && length(aws_ecs_service.worker) == 0 && length(aws_lb.dashboard) == 0 && length(aws_apigatewayv2_route.post_records) == 0 && length(aws_appautoscaling_target.worker) == 0
     error_message = "Workers, dashboard and the replay endpoint should be off until requested."
   }
@@ -75,9 +79,64 @@ run "worker_only" {
     run_services = true
   }
   assert {
+    condition     = aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].target_value == 100
+    error_message = "The short load test must not change the usual backlog target."
+  }
+  assert {
     condition     = length(aws_ecs_service.worker) == 1 && length(aws_ecs_service.dashboard) == 0 && length(aws_apigatewayv2_vpc_link.dashboard) == 0
     error_message = "The worker can run without the dashboard."
   }
+}
+
+run "scaling_test" {
+  command = plan
+  variables {
+    run_services   = true
+    worker_cpu     = 256
+    backlog_target = 5
+  }
+  assert {
+    condition = (
+      aws_ecs_service.worker[0].desired_count == 1 &&
+      aws_appautoscaling_target.worker[0].min_capacity == 1 &&
+      aws_appautoscaling_target.worker[0].max_capacity == 2 &&
+      aws_appautoscaling_target.worker[0].scalable_dimension == "ecs:service:DesiredCount" &&
+      aws_appautoscaling_policy.backlog_per_worker[0].policy_type == "TargetTrackingScaling" &&
+      aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].target_value == 5 &&
+      !aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].disable_scale_in
+    )
+    error_message = "Start with one worker and allow target tracking to scale both ways between one and two."
+  }
+  assert {
+    condition = toset([
+      for m in aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].metrics : m.id
+      ]) == toset(["m1", "m2", "e1"]) && alltrue([
+      for m in aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].customized_metric_specification[0].metrics :
+      m.id == "e1" ? (m.return_data && m.expression == "m1 / m2") : (
+        !m.return_data && (
+          m.id == "m1" ? m.metric_stat[0].metric[0].metric_name == "ApproximateNumberOfMessagesVisible" :
+          m.id == "m2" && m.metric_stat[0].metric[0].metric_name == "RunningTaskCount"
+        )
+      )
+    ])
+    error_message = "Scale on the number of visible SQS records divided by the running worker count."
+  }
+}
+
+run "reject_fractional_worker_count" {
+  command = plan
+  variables {
+    max_workers = 1.5
+  }
+  expect_failures = [var.max_workers]
+}
+
+run "reject_zero_backlog_target" {
+  command = plan
+  variables {
+    backlog_target = 0
+  }
+  expect_failures = [var.backlog_target]
 }
 
 run "reject_unknown_model" {

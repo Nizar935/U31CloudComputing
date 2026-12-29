@@ -336,6 +336,7 @@ resource "aws_appautoscaling_policy" "backlog_per_worker" {
 
   target_tracking_scaling_policy_configuration {
     target_value       = var.backlog_target
+    disable_scale_in   = false
     scale_out_cooldown = 60  # wait 60 s after adding workers before adding more
     scale_in_cooldown  = 120 # remove workers more slowly than adding them
 

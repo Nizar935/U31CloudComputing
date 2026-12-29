@@ -80,6 +80,36 @@ Remove-Item Env:TF_VAR_browser_access
 Remove-Item Env:TF_VAR_enable_replay
 ```
 
+### Checking worker autoscaling
+
+For a short scaling test we used these extra settings in the local `infra/terraform.tfvars` before starting the replay session. The usual settings are 512 CPU units and a target of 100. Keep the scaling test separate from the model speed comparison because the number of workers can change halfway through.
+
+```hcl
+worker_cpu     = 256
+backlog_target = 5
+min_workers    = 1
+max_workers    = 2
+```
+
+Start with an empty queue and one running worker. Allow 45 minutes for the session. Choose **Both models**, 10,000 rows each, at a target of 100 records/s. Leave the worker count alone. In CloudWatch we divide the visible records in `ug31-records` by the running tasks in `ug31-worker`. A short spike can clear before AWS adds a worker.
+
+Run this from the root while the service is up. Repeat after the queue drains and AWS scales back to one. Allow time for CloudWatch to publish the last few minutes.
+
+```powershell
+$report = ./infra/Get-ScalingReport.ps1
+$report | Format-Table -AutoSize
+$report | Export-Csv infra/.terraform/scaling.csv -NoTypeInformation
+```
+
+The second worker can start after the first replay finishes. Once two workers are running, try 600 rows per model at 20 records/s. Copy each run ID from the dashboard into the Java report and check **Workers used** and **Records stored**.
+
+```powershell
+$cp = "ug31-cloud-ids/target/cloud-ids.jar;ug31-cloud-ids/target/lib/*"
+java -cp $cp ids.cloud.Report "run=REPLACE_WITH_RUN_ID"
+```
+
+Look for both successful policy actions and a change from one running worker to two and back to one. Blank readings mean CloudWatch had no sample. Our London alarms required three high readings to add a worker and 15 low readings to remove one. Check the stored totals and make sure the main and dead-letter queues are empty. Save the report before shutdown. Remove the four test settings and follow the shutdown steps above. Stopping the service ourselves doesn't count as automatic scale-in.
+
 ## Building the images in AWS
 
 From the repo root, use the commit that passed CI. This only packages the two Docker build folders and the worker's bundled model. The CSVs stay out of the build. Start with services off and check the plan only adds five build resources.

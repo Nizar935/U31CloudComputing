@@ -60,10 +60,18 @@ variable "max_workers" {
   description = "Maximum worker count during a test. This does not limit total spending."
   type        = number
   default     = 2
+  validation {
+    condition     = var.max_workers >= 1 && floor(var.max_workers) == var.max_workers
+    error_message = "The maximum worker count must be a positive whole number."
+  }
 }
 
 variable "backlog_target" {
   description = "Autoscaling aims for this many waiting records per worker."
   type        = number
   default     = 100
+  validation {
+    condition     = var.backlog_target > 0
+    error_message = "Choose a positive target for waiting records per running worker."
+  }
 }
