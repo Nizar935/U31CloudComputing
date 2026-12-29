@@ -64,6 +64,22 @@ locals {
   }
 }
 
+# Only the running dashboard needs read access to London metric data.
+resource "aws_iam_role_policy" "metrics" {
+  count = local.dashboard_count
+  name  = "${var.project}-worker-metrics"
+  role  = aws_iam_role.service["dashboard"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = ["cloudwatch:GetMetricData"]
+      Resource  = "*"
+      Condition = { StringEquals = { "aws:RequestedRegion" = var.region } }
+    }]
+  })
+}
+
 resource "aws_iam_role" "service" {
   for_each = local.principals
   name     = "${var.project}-${each.key}"

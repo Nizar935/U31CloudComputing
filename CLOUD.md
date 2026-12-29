@@ -64,7 +64,7 @@ $code = ./infra/New-DashboardSession.ps1 -Minutes 30 -EnableReplay
 
 The exporter repeats the sampling and 75/25 split from `results/seed42.json`. It checks both saved models against all 128,089 test records. The split groups rows by class, so we shuffle just the test indices with seed 42 before taking 10,000 rows. The first 1,000 still match our earlier tests. Terraform uploads the sample to the private bucket for the session. The local `infra/.terraform/heldout-reference.csv` maps each record ID to the original file and line, label and local predictions. Keep it out of Git.
 
-Click **Start replay**, choose a model, the number of rows and the target rate. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
+Open **Replay controls**, choose a model, the number of rows and the target rate, then click **Start replay**. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
 
 We can send up to 10,000 records per model at a target of 1–100 records/s. The dashboard sender allows up to six requests in flight. It retries temporary failures twice with the same IDs. Responses can arrive out of order, so we match predictions by record ID. The sender waits for the first run's predictions in DynamoDB before starting the next model. Allow extra session time for the queue to drain. The page shows how many records the API accepted and how many predictions were stored. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
 
@@ -79,6 +79,16 @@ Remove-Variable code
 Remove-Item Env:TF_VAR_browser_access
 Remove-Item Env:TF_VAR_enable_replay
 ```
+
+### Comparing performance
+
+For the team demo, open **Saved comparisons** and pick **Compare models**. Use **Differences** to open a prediction, then switch models on the same record. The saved list checks up to 32 DynamoDB scan pages at a time, looking for the first row of each paired replay. Load more to search the next batch. Live progress is under **Replay controls**.
+
+For a fresh comparison set `min_workers = 1` and `max_workers = 1` before starting the session. Use **Both models**, 10,000 records each and a target of 50 records/s. Allow about eight minutes plus a few minutes for CloudWatch. Leave other replays off during the test. Open **CPU & cost** and click **Refresh metrics** once the readings arrive. Restore the usual worker limits at shutdown.
+
+We use complete UTC minutes within each replay so the first model's CPU samples don't spill into the next one. The table shows mean ECS worker CPU utilisation and the number of minutes used. Short runs, missing readings and expired one-minute data show as unavailable.
+
+For each minute we multiply the average CPU and memory reservation per worker by the running task count. We average the resulting hourly prices, multiply by the measured replay duration in hours and scale by 10,000 divided by the record count. The [London price list](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonECS/current/eu-west-2/index.json) gives $0.04656 per vCPU-hour and $0.00511 per GB-hour for on-demand Linux x86 Fargate. This estimates active worker compute only. The [AWS bill](https://aws.amazon.com/fargate/pricing/) also depends on time outside the replay and other services. A paced replay can limit throughput, so repeat the test before claiming a speed-up.
 
 ### Checking worker autoscaling
 

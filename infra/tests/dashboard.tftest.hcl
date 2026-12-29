@@ -11,6 +11,10 @@ mock_provider "aws" {
 run "idle" {
   command = plan
   assert {
+    condition     = length(aws_iam_role_policy.metrics) == 0
+    error_message = "No dashboard metric access outside a session."
+  }
+  assert {
     condition     = length(aws_appautoscaling_policy.backlog_per_worker) == 0
     error_message = "An idle deployment should have no scaling policy."
   }
@@ -30,6 +34,10 @@ run "idle" {
 
 run "session" {
   command = plan
+  assert {
+    condition     = length(aws_iam_role_policy.metrics) == 1
+    error_message = "A running dashboard must be able to read worker metrics."
+  }
   override_data {
     target = data.aws_subnets.london_link
     values = { ids = ["subnet-0123456789abcdef0"] }

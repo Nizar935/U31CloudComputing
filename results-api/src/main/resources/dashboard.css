@@ -109,6 +109,32 @@ main > .button + .run-heading { margin-top: 16px; }
 .comparison td { font-size: 16px; font-weight: 600; }
 .comparison-note { padding: 16px 24px; border-top: 1px solid #e1e8e2; font-size: 14px; }
 .comparison-note p + p { margin-top: 8px; }
+.pair {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 18px 0;
+    border-top: 1px solid #dce4de;
+}
+.pair .label { font-weight: 400; margin-top: 5px; overflow-wrap: anywhere; }
+.pair .button:last-child { background: #e2f4ec; border-color: #81b39d; }
+.jumps { padding: 0 24px 18px; }
+.jumps .button { min-height: 36px; padding-block: 6px; }
+.comparison-note summary { color: #176854; font-weight: 600; cursor: pointer; }
+.comparison-note p + details, .comparison-note summary + p { margin-top: 10px; }
+#usage tbody tr:last-child { background: #ecf8f1; }
+#metrics, #usage, #differences { scroll-margin-top: 14px; }
+.main-nav { gap: 8px; }
+.run-heading .actions { flex: 0 1 auto; }
+.pair .actions, .main-nav { max-width: 100%; }
+@media (max-width: 600px) {
+    .main-nav .button, .pair .button, .jumps .button { font-size: 13px; padding-inline: 10px; }
+    .jumps { padding: 0 16px 16px; }
+    .lookup { padding: 16px; }
+    .record-detail dl { grid-template-columns: 1fr; gap: 4px; }
+}
 @media (max-width: 600px) {
     .comparison table { min-width: 0; table-layout: fixed; }
     .comparison th, .comparison td { padding: 10px; font-size: 13px; overflow-wrap: anywhere; }

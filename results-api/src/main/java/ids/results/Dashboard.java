@@ -48,6 +48,16 @@ final class Dashboard {
         String retry = "/";
         try {
             var args = parameters(exchange.getRequestURI().getRawQuery());
+            if (args.containsKey("pairs")) {
+                if (!"1".equals(args.get("pairs")) || !(args.size() == 1 ||
+                        args.keySet().equals(Set.of("pairs", "afterRun", "afterRecord")))) {
+                    throw new IllegalArgumentException("Invalid comparison list address.");
+                }
+                retry = "/?pairs=1";
+                var key = args.size() == 1 ? null : new PredictionStore.RunKey(args.get("afterRun"), args.get("afterRecord"));
+                page(exchange, 200, false, savedPairs(store.savedPairs(key), key != null));
+                return;
+            }
             if (args.containsKey("compare")) {
                 if (!Set.of("compare", "count").containsAll(args.keySet())) {
                     throw new IllegalArgumentException("Invalid comparison address.");
@@ -67,6 +77,7 @@ final class Dashboard {
             if (args.containsKey("afterRun") || args.containsKey("afterRecord")) throw new IllegalArgumentException("Invalid run listing address.");
             if (run == null || run.isBlank()) throw new IllegalArgumentException("Enter a run ID.");
             String latest = "/?run=" + encode(run);
+            var pair = ReplayComparison.fromRun(run);
             String record = args.getOrDefault("record", "");
             boolean live = "1".equals(args.get("live"));
             String cursor = args.get("cursor");
@@ -83,20 +94,55 @@ final class Dashboard {
                 String back = link(retry, "← Back to predictions");
                 retry = recordUrl(retry, record);
                 var found = store.get(run, record);
-                String body = back + lookup(run, record) + found.map(Dashboard::recordDetails).orElse(
+                String controls = pair == null ? "" : pair.otherModel(run, record) + link(pair.url(), "Compare models");
+                String body = "<nav class=\"actions compare-nav\">" + back + controls + "</nav>"
+                        + lookup(run, record) + found.map(Dashboard::recordDetails).orElse(
                         "<p class=\"panel empty\">No stored prediction for this record ID in this replay.</p>");
+                if (pair != null && record.matches("heldout-42\\.csv:[1-9][0-9]{0,4}")) {
+                    int n = Integer.parseInt(record.substring(record.indexOf(':') + 1));
+                    if (n <= pair.count()) {
+                        body += "<nav class=\"pages\" aria-label=\"Test sample order\">"
+                                + (n > 1 ? link(recordUrl(filterUrl(latest, status) + position, "heldout-42.csv:" + (n - 1)), "← Previous record") : "")
+                                + "Row " + n + " of " + pair.count()
+                                + (n < pair.count() ? link(recordUrl(filterUrl(latest, status) + position, "heldout-42.csv:" + (n + 1)), "Next record →") : "")
+                                + "</nav>";
+                    }
+                }
                 page(exchange, found.isPresent() ? 200 : 404, false, body);
                 return;
             }
             var results = store.recent(run, PAGE_SIZE, after);
             String compare = ReplayComparison.control(run, store, !results.results().isEmpty() && !live);
-            page(exchange, 200, live, view(run, latest, position, results, live, cursor != null, status, compare));
+            if (pair != null) compare = pair.otherModel(run, null) + compare;
+            var newer = after == null ? null : store.newerCursor(run, PAGE_SIZE, after);
+            page(exchange, 200, live, view(run, latest, position, results, live, cursor != null, status, compare, newer));
         } catch (IllegalArgumentException e) {
             page(exchange, 400, false, notice(e.getMessage(), "/"));
         } catch (SdkException e) {
             System.err.println("Dashboard lookup failed: " + e.getClass().getSimpleName());
             page(exchange, 503, false, lookup("", "") + notice("Couldn’t read the results store.", retry));
         }
+    }
+
+    private static String savedPairs(PredictionStore.SavedPairs page, boolean continued) {
+        var html = new StringBuilder("<section class=\"panel lookup\"><h2>Saved comparisons</h2>"
+                + "<p>Paired replays on held-out traffic, newest in this batch first. Both runs must finish to show scores.</p>");
+        int before = html.length();
+        page.saved().entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed()).forEach(entry -> {
+            var pair = ReplayComparison.fromRun(entry.getKey());
+            if (pair == null) return;
+            html.append("<article class=\"pair\"><div><strong>").append(pair.count()).append(" records per model · ")
+                    .append(pair.rate()).append("/s target</strong><div class=\"label\">")
+                    .append(TIME.format(Instant.ofEpochMilli(entry.getValue()))).append(" UTC · ")
+                    .append(pair.batch()).append("</div></div><div class=\"actions\">")
+                    .append(pair.modelLinks()).append("</div></article>");
+        });
+        if (html.length() == before) html.append("<p>No paired replays found in this batch.</p>");
+        html.append("</section><nav class=\"pages\">");
+        if (continued) html.append(link("/?pairs=1", "Back to first batch"));
+        if (page.next() != null) html.append(link("/?pairs=1&afterRun=" + encode(page.next().run())
+                + "&afterRecord=" + encode(page.next().record()), "More comparisons →"));
+        return html.append("</nav>").toString();
     }
 
     private static String browse(PredictionStore.RunPage page, boolean continued) {
@@ -133,7 +179,7 @@ final class Dashboard {
     }
 
     private static String view(String run, String runUrl, String position, PredictionStore.Page page,
-                               boolean live, boolean older, String status, String compare) throws IOException {
+                               boolean live, boolean older, String status, String compare, PredictionStore.Position newer) throws IOException {
         var rows = page.results();
         String latest = filterUrl(runUrl, status);
         String current = latest + position;
@@ -141,9 +187,9 @@ final class Dashboard {
         String refreshTime = TIME.format(Instant.now());
         StringBuilder html = new StringBuilder();
         html.append(live ? link(latest + "#lookup", "Pause to look up an ID") : lookup(run, ""));
-        html.append("<section class=\"run-heading\"><div>").append(link("/", "← All replays"))
+        html.append("<section class=\"run-heading\"><div>")
                 .append("<span class=\"label\">Traffic replay</span><h2>").append(escape(run)).append("</h2></div>")
-                .append(compare).append("</section>");
+                .append("<div class=\"actions\">").append(compare).append("</div></section>");
         html.append("<dl class=\"metrics\" aria-label=\"Counts on this page\">")
                 .append(metric("Records on this page", rows.size(), ""))
                 .append(metric("Flagged on this page", flagged, "flag"))
@@ -208,7 +254,9 @@ final class Dashboard {
         }
         html.append("</section><nav aria-label=\"Results pages\" class=\"pages\">");
         if (older) html.append(link(latest, "Back to latest"));
+        if (newer != null) html.append(link(latest + "&cursor=" + encode(ResultsHttp.encodeCursor(newer)), "← Newer results"));
         if (page.next() != null) html.append(link(latest + "&cursor=" + encode(ResultsHttp.encodeCursor(page.next())), "Older results"));
+        html.append(link("#top", "↑ Back to top"));
         html.append("</nav>");
         return html.toString();
     }
@@ -230,7 +278,7 @@ final class Dashboard {
         return "<a class=\"button\" href=\"" + escape(href) + "\">" + title + "</a>";
     }
 
-    private static String encode(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
+    static String encode(String s) { return URLEncoder.encode(s, StandardCharsets.UTF_8); }
 
     static String escape(String s) {
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -243,7 +291,7 @@ final class Dashboard {
         for (String part : query.split("&", -1)) {
             var pair = part.split("=", 2);
             if (pair.length != 2 || !Set.of("run", "record", "cursor", "live", "status", "afterRun", "afterRecord",
-                    "compare", "count").contains(pair[0])
+                    "compare", "count", "pairs").contains(pair[0])
                     || args.putIfAbsent(pair[0], URLDecoder.decode(pair[1], StandardCharsets.UTF_8)) != null) {
                 throw new IllegalArgumentException("Invalid dashboard address.");
             }
@@ -252,13 +300,14 @@ final class Dashboard {
     }
 
     static void page(HttpExchange exchange, int status, boolean live, String content) throws IOException {
-        String action = ReplayPanel.enabled() ? (exchange.getRequestURI().getPath().equals("/replay")
-                ? link("/", "← Browse replays") : "<a class=\"button start-replay\" href=\"/replay\">Start replay</a>") : "";
+        String action = "<nav class=\"actions main-nav\" aria-label=\"Dashboard\">" + link("/", "All replays")
+                + link("/?pairs=1", "Saved comparisons")
+                + (ReplayPanel.enabled() ? "<a class=\"button start-replay\" href=\"/replay\">Replay controls</a>" : "") + "</nav>";
         String html = """
                 <!doctype html>
                 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
                 %s<title>Analyst dashboard · UG-31</title><link rel="stylesheet" href="/dashboard.css"></head>
-                <body><header><div class="wrap brand"><span class="mark" aria-hidden="true"></span>
+                <body id="top"><header><div class="wrap brand"><span class="mark" aria-hidden="true"></span>
                 <strong>UG-31</strong><span class="divider" aria-hidden="true"></span>Cloud IDS</div></header>
                 <main class="wrap"><div class="dashboard-heading"><h1>Analyst dashboard</h1>%s</div>%s</main></body></html>
                 """.formatted(live ? "<meta http-equiv=\"refresh\" content=\"10\">" : "", action, content);

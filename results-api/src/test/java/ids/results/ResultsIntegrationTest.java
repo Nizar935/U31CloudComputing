@@ -36,6 +36,37 @@ class ResultsIntegrationTest {
         try { db.deleteTable(r -> r.tableName(TABLE)); } finally { db.close(); }
     }
 
+    @Test void navigatesSavedPairsRecordsAndPagesWithoutTypingIds() throws Exception {
+        String pair = "h42-aabbccdd-eee-n60-r10";
+        String all = "all-features-" + pair, selected = "selected-features-" + pair;
+        for (int i = 1; i <= 60; i++) {
+            var timed = new PredictionStore(db, TABLE, Clock.fixed(Instant.ofEpochMilli(5000 + 2L * i), ZoneOffset.UTC));
+            timed.save(all, "heldout-42.csv:" + i, "all-features", "Normal", 5000L + i);
+            timed.save(selected, "heldout-42.csv:" + i, "selected-features", "Generic", 5000L + i);
+        }
+        var server = ResultsHttp.start(store, 0);
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            String list = get(base + "/?pairs=1").body();
+            assertTrue(list.contains("href=\"/?compare=" + pair + "\""));
+            assertTrue(list.contains("/?run=" + all) && list.contains("/?run=" + selected));
+            assertEquals(400, get(base + "/?pairs=1&run=x").statusCode());
+            String first = get(base + "/?run=" + all + "&record=heldout-42.csv:1").body();
+            assertTrue(first.contains("Next record") && !first.contains("Previous record"));
+            assertTrue(first.contains("/?run=" + selected + "&amp;record=heldout-42.csv%3A1"));
+            String last = get(base + "/?run=" + selected + "&record=heldout-42.csv:60").body();
+            assertTrue(last.contains("Previous record") && !last.contains("Next record"));
+            var report = ReplayReport.read(store, all, "heldout-42.csv", 60);
+            assertEquals(57, report.p95());
+            var cursor = store.recent(all, 25, null).next();
+            var third = store.recent(all, 25, cursor).next();
+            assertEquals(cursor, store.newerCursor(all, 25, third));
+            var page = get(base + "/?run=" + all + "&cursor=" + ResultsHttp.encodeCursor(third) + "&status=flagged");
+            assertTrue(page.body().contains("status=flagged&amp;cursor=" + ResultsHttp.encodeCursor(cursor)));
+            assertTrue(page.body().contains("Newer results"));
+        } finally { server.stop(0); }
+    }
+
     @Test void concurrentRedeliveryKeepsOnePredictionAndItsOriginalTimestamp() throws Exception {
         var pool = Executors.newFixedThreadPool(4);
         try {

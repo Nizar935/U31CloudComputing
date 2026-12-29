@@ -1,6 +1,7 @@
 package ids.results;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import static ids.results.Dashboard.escape;
@@ -31,6 +32,28 @@ record ReplayComparison(String batch, int count, int rate) {
         return "/?compare=" + batch + (rate == 0 ? "&count=" + count : "");
     }
 
+    static ReplayComparison fromRun(String run) {
+        if (!run.startsWith(ALL + "-h42-") && !run.startsWith(SELECTED + "-h42-")) return null;
+        try {
+            return parse(run.substring(run.indexOf("h42-")), null);
+        } catch (IllegalArgumentException singleRun) {
+            return null;
+        }
+    }
+
+    String modelLinks() {
+        return link("/?run=" + ALL + "-" + batch, "All features")
+                + link("/?run=" + SELECTED + "-" + batch, "GOA-GA")
+                + link(url(), "Compare models");
+    }
+
+    String otherModel(String run, String record) {
+        boolean all = run.startsWith(ALL + "-");
+        String address = "/?run=" + (all ? SELECTED : ALL) + "-" + batch;
+        if (record != null) address += "&record=" + Dashboard.encode(record);
+        return link(address, "Switch to " + (all ? "GOA-GA" : "all features"));
+    }
+
     static String control(String run, PredictionStore store, boolean checkOlderPair) {
         boolean all = run.startsWith(ALL + "-");
         if (!all && !run.startsWith(SELECTED + "-")) return "";
@@ -58,11 +81,11 @@ record ReplayComparison(String batch, int count, int rate) {
         var a = ReplayReport.read(store, ALL + "-" + batch, file, count, (n, label) -> baseline[n - 1] = label);
         var b = ReplayReport.read(store, SELECTED + "-" + batch, file, count, (n, label) -> selected[n - 1] = label);
         String heading = """
-                <nav class="actions compare-nav" aria-label="Replay navigation">%s%s%s</nav>
+                <nav class="actions compare-nav" aria-label="Replay navigation"><strong>View predictions</strong>%s%s</nav>
                 <section class="panel comparison"><div class="table-head"><div>
                 <span class="label">UNSW-NB15 · %s · %s</span><h2>Model comparison</h2>
                 <p>%d records per model · %s</p></div>%s</div>
-                """.formatted(link("/", "← All replays"), link("/?run=" + a.run(), "All features"),
+                """.formatted(link("/?run=" + a.run(), "All features"),
                 link("/?run=" + b.run(), "GOA-GA selected features"), heldOut ? "Held-out sample · Seed 42" : "File 4", batch, count,
                 rate == 0 ? "Count entered manually · Original rate unknown" : "Target " + rate + " records/s",
                 link(url(), "Refresh"));
@@ -110,20 +133,72 @@ record ReplayComparison(String batch, int count, int rate) {
         }
         if (a.timed() && b.timed()) {
             metrics.append(metric("Mean latency", ms(a.latency().getAverage()), ms(b.latency().getAverage())))
+                    .append(metric("95th percentile latency", ms(a.p95()), ms(b.p95())))
                     .append(metric("Peak latency", ms(a.latency().getMax()), ms(b.latency().getMax())))
+                    .append(metric("Replay window", seconds(a), seconds(b)))
                     .append(metric("Observed throughput", throughput(a), throughput(b)));
+            if (a.workers() > 0 && b.workers() > 0) {
+                metrics.append(metric("Workers saving results", a.workers(), b.workers()));
+            }
         }
         String explanation = a.timed() && b.timed()
                 ? "Latency runs from SQS arrival to just before the DynamoDB write. Throughput uses the first arrival and the last pre-write timestamp. The sender rate can limit throughput."
                 : "Timing is unavailable because one or more records have missing or inconsistent timestamps.";
-        return heading + table("Measure", metrics.toString()) + """
+        String usage = heldOut && a.timed() && b.timed() && WorkerMetrics.enabled()
+                ? usagePanel(a, b, WorkerMetrics.load(a, b)) : "";
+        return heading + """
+                <nav class="actions jumps" aria-label="Comparison sections">
+                <a class="button" href="#metrics">Scores &amp; timing</a>%s
+                <a class="button" href="#differences">Differences (%d)</a></nav>
+                <div id="metrics"></div>
+                """.formatted(usage.isEmpty() ? "" : link("#usage", "CPU &amp; cost"), differences)
+                + table("Measure", metrics.toString()) + """
                 <div class="comparison-note"><p>%s</p>
-                <p>%s</p></div></section>
-                <section class="panel comparison"><div class="table-head"><div><h2>Prediction differences</h2>
-                <p>Same class on %d of %d records · %d different</p></div></div>%s</section>
-                """.formatted(explanation, note, count - differences, count, differences,
+                <p>%s</p></div></section>%s
+                <section class="panel comparison" id="differences"><div class="table-head"><div><h2>Prediction differences</h2>
+                <p>Same class on %d of %d records · %d different</p></div><a class="button" href="#top">↑ Back to top</a></div>%s</section>
+                """.formatted(explanation, note, usage, count - differences, count, differences,
                 differences == 0 ? "<p class=\"empty\">Both models gave the same prediction for every record.</p>"
-                        : table("Record ID", rows.toString()));
+                        : table("Record ID", rows.toString())) + link("#top", "↑ Back to top");
+    }
+
+    String usagePanel(ReplayReport a, ReplayReport b, Map<Long, WorkerMetrics.Sample> data) {
+        var left = WorkerMetrics.estimate(a.firstQueued(), a.lastStored(), count, data);
+        var right = WorkerMetrics.estimate(b.firstQueued(), b.lastStored(), count, data);
+        String values = metric("Mean worker CPU", cpu(left), cpu(right))
+                + metric("Full minutes sampled", minutes(left), minutes(right))
+                + metric("Est. worker cost / 10,000 records", dollars(left), dollars(right));
+        String status = "";
+        if (left == null || right == null) {
+            status = "<p>Each model needs a full UTC minute of CloudWatch data. For a longer test try 10,000 rows at 50 records/s. "
+                    + "Recent readings can take a few minutes. Older readings may have expired.</p>";
+        } else if (left.minTasks() != left.maxTasks() || right.minTasks() != right.maxTasks()
+                || left.maxTasks() != right.maxTasks()) {
+            status = "<p>Worker counts varied. Repeat with a fixed worker count before drawing speed or cost conclusions.</p>";
+        }
+        return """
+                <section id="usage" class="panel comparison"><div class="table-head"><div>
+                <span class="label">AWS London · CloudWatch</span><h2>Worker CPU and cost</h2></div>%s</div>%s
+                <div class="comparison-note">%s<details><summary>How we estimate cost</summary>
+                <p>We average reserved capacity across complete minutes within each replay, including the number of running workers.
+                We multiply by the replay duration and scale to 10,000 records. London Linux x86 Fargate rates
+                are $0.04656 per vCPU-hour and $0.00511 per GB-hour (December 2026).</p>
+                <p>This estimates active worker compute only. Startup, idle time, the dashboard, other AWS services and credits are excluded.
+                Small samples and overlapping traffic can skew estimates.</p></details></div></section>
+                """.formatted(link(url() + "#usage", "Refresh metrics"), table("Measure", values), status);
+    }
+
+    private static String cpu(WorkerMetrics.Usage u) {
+        return u == null ? "Unavailable" : String.format(Locale.ROOT, "%.2f%%", u.cpuPercent());
+    }
+    private static String dollars(WorkerMetrics.Usage u) {
+        return u == null ? "Unavailable" : String.format(Locale.ROOT, "$%.6f", u.perTenThousand());
+    }
+    private static String minutes(WorkerMetrics.Usage u) {
+        return u == null ? "—" : Integer.toString(u.minutes());
+    }
+    private static String seconds(ReplayReport r) {
+        return String.format(Locale.ROOT, "%.2f s", r.windowMillis() / 1000.0);
     }
 
     private static String percent(Double value) {

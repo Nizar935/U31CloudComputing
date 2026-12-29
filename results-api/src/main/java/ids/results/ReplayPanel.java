@@ -144,7 +144,7 @@ final class ReplayPanel {
         return """
                 <section class="panel replay-panel">
                 <div class="label">UNSW-NB15 · Held-out test data · Seed 42</div><h2>Start a traffic replay</h2>
-                <p>Both models receive the same test records with a separate run ID for each. Choose both to compare accuracy and timing.</p>
+                <p>Choose both models to compare the same records. Try 10 rows for a quick check or 10,000 at 50/s for CPU and cost.</p>
                 <form method="post" action="/replay" class="replay-controls">
                 <input type="hidden" name="token" value="%s">
                 <label>Detection model<select name="model">
