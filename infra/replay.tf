@@ -16,6 +16,7 @@ locals {
     environment = [
       { name = "AWS_REGION", value = var.region },
       { name = "REPLAY_BUCKET", value = sample.bucket },
+      { name = "RESULTS_TABLE", value = aws_dynamodb_table.results.name },
       { name = "RECORDS_ENDPOINT", value = "${aws_apigatewayv2_api.records.api_endpoint}/records" },
       { name = "REPLAY_EXPIRES", value = var.browser_access.expires_at },
       { name = "JAVA_TOOL_OPTIONS", value = "-Xmx256m" }
@@ -40,7 +41,7 @@ resource "aws_s3_object" "replay" {
   depends_on  = [aws_s3_bucket_public_access_block.models]
   lifecycle {
     precondition {
-      condition     = try(filesha256(local.replay_file), "") == "93f7bf52cc038afbeb63511212fa07f48ca1c6f35775d9bd00d8ffc2e175dc50"
+      condition     = try(filesha256(local.replay_file), "") == "86790359f8f51989f6cbe30a6231e20a162c67268ccc3ef80bcae35163f8a358"
       error_message = "Run New-DashboardSession.ps1 -EnableReplay to prepare the verified seed-42 test rows."
     }
   }

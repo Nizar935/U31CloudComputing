@@ -16,7 +16,8 @@ import java.util.List;
 /** The dashboard submits stored predictions on loopback. No ground truth goes through the queue. */
 final class ReplayScores {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String SHA256 = "93f7bf52cc038afbeb63511212fa07f48ca1c6f35775d9bd00d8ffc2e175dc50";
+    private static final String SHA256 = "86790359f8f51989f6cbe30a6231e20a162c67268ccc3ef80bcae35163f8a358";
+    private static final int MAX_BODY = 512 * 1024;
     private static final List<String> CLASSES = List.of("Normal", "Generic", "Exploits", "Fuzzers", "DoS",
             "Reconnaissance", "Analysis", "Backdoor", "Shellcode", "Worms");
     private final List<String> labels;
@@ -57,8 +58,8 @@ final class ReplayScores {
     void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             if (!"POST".equals(exchange.getRequestMethod())) { exchange.sendResponseHeaders(405, -1); return; }
-            byte[] input = exchange.getRequestBody().readNBytes(65537);
-            if (input.length > 65536) { exchange.sendResponseHeaders(413, -1); return; }
+            byte[] input = exchange.getRequestBody().readNBytes(MAX_BODY + 1);
+            if (input.length > MAX_BODY) { exchange.sendResponseHeaders(413, -1); return; }
             byte[] body;
             try {
                 body = JSON.writeValueAsBytes(compare(JSON.readValue(input, Pair.class)));

@@ -13,7 +13,7 @@ import java.util.*;
 /** Recreate the recorded seed-42 test indices without fitting either model. */
 public final class HeldOutReplay {
     private record Row(String source, String raw, int label) {}
-    private static final int LIMIT = 1000;
+    public static final int LIMIT = 10_000;
 
     public static void main(String[] args) throws IOException {
         if (args.length != 3) throw new IllegalArgumentException("Expected data folder, model project and output folder");

@@ -85,13 +85,19 @@ final class ReplayPanel {
         }
         var state = ResultsHttp.JSON.readValue(response.body(), State.class);
         boolean sending = "sending".equals(state.phase());
+        boolean busy = sending || "storing".equals(state.phase());
         StringBuilder html = new StringBuilder();
         if (!state.runs().isEmpty()) {
             html.append("<section class=\"panel replay-panel\"><div class=\"run-heading\"><h2>")
-                .append(sending ? "Sending records" : "accepted".equals(state.phase()) ? "Replay submitted" : "Replay incomplete")
+                .append(switch (state.phase()) {
+                    case "sending" -> "Sending records";
+                    case "storing" -> "Waiting for predictions";
+                    case "complete" -> "Replay complete";
+                    default -> "Replay incomplete";
+                })
                 .append("</h2><a class=\"button\" href=\"/replay\">Refresh</a></div>")
                 .append("<p>Target rate ").append(state.rate()).append(" records/s per run. ")
-                .append("Accepted records may still be waiting for a prediction.</p>");
+                .append("The next run waits for all predictions from the current run.</p>");
             for (var run : state.runs()) {
                 var report = ReplayReport.read(store, run.id(), "heldout-42.csv", state.count());
                 html.append("<article class=\"replay-run\"><div><strong>")
@@ -108,8 +114,8 @@ final class ReplayPanel {
             }
             html.append("</section>");
         }
-        if (!sending) html.append(form(state.token()));
-        Dashboard.page(exchange, 200, sending, html.toString());
+        if (!busy) html.append(form(state.token()));
+        Dashboard.page(exchange, 200, busy, html.toString());
     }
 
     static String senderProgress(boolean sending, int accepted, int stored, int count) {
@@ -138,17 +144,17 @@ final class ReplayPanel {
         return """
                 <section class="panel replay-panel">
                 <div class="label">UNSW-NB15 · Held-out test data · Seed 42</div><h2>Start a traffic replay</h2>
-                <p>Both models receive the same test rows in order, with a separate run ID for each. Choose both to compare accuracy and timing.</p>
+                <p>Both models receive the same test records with a separate run ID for each. Choose both to compare accuracy and timing.</p>
                 <form method="post" action="/replay" class="replay-controls">
                 <input type="hidden" name="token" value="%s">
                 <label>Detection model<select name="model">
                 <option value="selected-features">GOA-GA selected features</option>
                 <option value="all-features">All features</option>
                 <option value="both">Both models, one after the other</option></select></label>
-                <label>Records per run<input type="number" name="count" min="1" max="1000" value="10" required></label>
-                <label>Records per second<input type="number" name="rate" min="1" max="50" value="2" required></label>
+                <label>Records per run<input type="number" name="count" min="1" max="10000" value="10" required></label>
+                <label>Records per second<input type="number" name="rate" min="1" max="100" value="2" required></label>
                 <button type="submit">Start replay</button></form>
-                <p class="replay-note">1–1,000 records · 1–50 records/s requested. Each run starts at the same point in the shuffled test sample.</p>
+                <p class="replay-note">1–10,000 records · 1–100 records/s requested. Each run starts at the same point in the shuffled test sample.</p>
                 </section>
                 """.formatted(escape(token));
     }

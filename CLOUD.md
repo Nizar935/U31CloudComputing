@@ -62,11 +62,11 @@ mvn -f ug31-cloud-ids/pom.xml package
 $code = ./infra/New-DashboardSession.ps1 -Minutes 30 -EnableReplay
 ```
 
-The exporter repeats the sampling and 75/25 split from `results/seed42.json`. It checks both saved models against all 128,089 test records. The split groups rows by class, so we shuffle just the test indices with seed 42 before taking 1,000 rows. Terraform uploads this fixed sample to the private bucket for the session. The local `infra/.terraform/heldout-reference.csv` maps each replay ID to the original file and line, label and local predictions. Keep it out of Git.
+The exporter repeats the sampling and 75/25 split from `results/seed42.json`. It checks both saved models against all 128,089 test records. The split groups rows by class, so we shuffle just the test indices with seed 42 before taking 10,000 rows. The first 1,000 still match our earlier tests. Terraform uploads the sample to the private bucket for the session. The local `infra/.terraform/heldout-reference.csv` maps each record ID to the original file and line, label and local predictions. Keep it out of Git.
 
 Click **Start replay**, choose a model, the number of rows and the target rate. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
 
-The page shows how many rows the API accepted and how many predictions were stored. Refresh to check the last few results, then open either run. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
+We can send up to 10,000 records per model at a target of 1–100 records/s. The dashboard sender allows up to six requests in flight. It retries temporary failures twice with the same IDs. Responses can arrive out of order, so we match predictions by record ID. The sender waits for the first run's predictions in DynamoDB before starting the next model. Allow extra session time for the queue to drain. The page shows how many records the API accepted and how many predictions were stored. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
 
 After choosing **Both models**, click **Compare models** on the replay page or open either saved run. The table checks both sets of row IDs and model versions before showing timings. Click a class under **Prediction differences** to open that record. Latency includes time in SQS and stops just before the database write.
 

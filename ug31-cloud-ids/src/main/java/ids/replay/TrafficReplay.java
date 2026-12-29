@@ -10,11 +10,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.StringJoiner;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.IntConsumer;
 
 public final class TrafficReplay {
+    private record Receipt(String id, String payload, int attempt, int status) {
+        boolean retryable() {
+            return status == 0 || status == 429 || status == 502 || status == 503 || status == 504;
+        }
+    }
+
+    private static void submit(HttpClient client, HttpRequest request, String id, String payload, int attempt,
+                               ArrayBlockingQueue<Receipt> receipts) {
+        client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+                .whenComplete((response, failure) -> receipts.add(
+                        new Receipt(id, payload, attempt, failure == null ? response.statusCode() : 0)));
+    }
     // The four raw CSVs have no header. Column 44's name in the feature guide contains a stray space.
     private static final String[] FEATURES = (
             "srcip sport dstip dsport proto state dur sbytes dbytes sttl dttl sloss dloss service " +
@@ -62,12 +75,42 @@ public final class TrafficReplay {
         HttpClient client = endpoint == null ? null : HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).build();
         long interval = Math.round(1_000_000_000.0 / rate);
+        // Only the signed dashboard sender uses concurrent delivery. Keep CLI requests sequential.
+        int capacity = model == null ? 1 : 6;
+        var receipts = new ArrayBlockingQueue<Receipt>(capacity);
+        int pending = 0;
+        boolean stopped = false;
         long lastStart = 0;
         int rows = 0;
         int accepted = 0;
+        int retries = 0;
         try (BufferedReader reader = Files.newBufferedReader(file)) {
             String line;
-            while (rows < limit && (line = reader.readLine()) != null) {
+            while (pending > 0 || (!stopped && rows < limit)) {
+                if (pending > 0 && (pending == capacity || rows == limit || stopped || !receipts.isEmpty())) {
+                    Receipt receipt = receipts.take();
+                    pending--;
+                    if (receipt.status() == 202) {
+                        progress.accept(++accepted);
+                    } else if (model != null && !stopped && receipt.retryable() && receipt.attempt() < 3) {
+                        // Sign again, keeping both IDs so an unconfirmed first delivery cannot add a second result.
+                        Thread.sleep(250L << (receipt.attempt() - 1));
+                        HttpRequest retry = requestFactory.apply(endpoint, receipt.payload());
+                        lastStart = System.nanoTime();
+                        pending++;
+                        retries++;
+                        submit(client, retry, receipt.id(), receipt.payload(), receipt.attempt() + 1, receipts);
+                    } else {
+                        System.err.printf("%s delivery unconfirmed (status %d)%n", receipt.id(), receipt.status());
+                        if (model != null || receipt.status() == 401 || receipt.status() == 403) stopped = true;
+                    }
+                    continue;
+                }
+                line = reader.readLine();
+                if (line == null) {
+                    stopped = true;
+                    continue;
+                }
                 if (rows == 0 && line.startsWith("\uFEFF")) {
                     line = line.substring(1);
                 }
@@ -76,32 +119,24 @@ public final class TrafficReplay {
                 if (rows > 0) {
                     TimeUnit.NANOSECONDS.sleep(interval - (System.nanoTime() - lastStart));
                 }
-                lastStart = System.nanoTime();
-                rows++;
                 if (endpoint == null) {
+                    lastStart = System.nanoTime();
+                    rows++;
                     System.out.println(payload);
                     continue;
                 }
                 HttpRequest request = requestFactory.apply(endpoint, payload);
-                try {
-                    int status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-                    if (status == 202) {
-                        accepted++;
-                        progress.accept(accepted);
-                    } else {
-                        System.err.printf("%s returned HTTP %d%n", id, status);
-                        if (status == 401 || status == 403) break;
-                    }
-                } catch (IOException e) {
-                    System.err.printf("%s delivery unconfirmed: %s%n", id, e);
-                }
+                lastStart = System.nanoTime();
+                rows++;
+                pending++;
+                submit(client, request, id, payload, 1, receipts);
             }
         }
         if (endpoint == null) {
             System.err.printf("Previewed %d records%n", rows);
         } else {
-            System.err.printf("Attempted %d, accepted %d, unconfirmed %d%n", rows, accepted, rows - accepted);
-            if (rows != accepted) return 1;
+            System.err.printf("Attempted %d, accepted %d, unconfirmed %d, retries %d%n", rows, accepted, rows - accepted, retries);
+            if (rows != accepted || (model != null && rows != limit)) return 1;
         }
         return 0;
     }

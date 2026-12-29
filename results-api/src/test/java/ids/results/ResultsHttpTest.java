@@ -10,6 +10,16 @@ import java.net.http.HttpResponse;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ResultsHttpTest {
+    @Test void largeRunsAreOnlyValidForTheHeldOutSample() {
+        String batch = "h42-12345678-abc";
+        var pair = ReplayComparison.parse(batch + "-n10000-r100", null);
+        assertEquals(10000, pair.count());
+        assertEquals(100, pair.rate());
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10001-r100", null));
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10000-r101", null));
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse("12345678-abc-n10000-r100", null));
+    }
+
     @Test void liveProgressDoesNotShowAnOutdatedCountOrHideIncompleteDelivery() {
         assertEquals("Sending 375 records", ReplayPanel.senderProgress(true, 180, 182, 375));
         assertEquals("200 / 375 accepted", ReplayPanel.senderProgress(true, 200, 182, 375));

@@ -9,7 +9,7 @@ import static ids.results.Dashboard.link;
 record ReplayComparison(String batch, int count, int rate) {
     private static final String ALL = "all-features";
     private static final String SELECTED = "selected-features";
-    private static final Pattern BATCH = Pattern.compile("(?:h42-)?[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,3})-r([1-9][0-9]?))?");
+    private static final Pattern BATCH = Pattern.compile("(?:h42-)?[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,4})-r([1-9][0-9]{0,2}))?");
 
     static ReplayComparison parse(String batch, String originalCount) {
         var match = BATCH.matcher(batch);
@@ -19,7 +19,9 @@ record ReplayComparison(String batch, int count, int rate) {
         }
         String size = match.group(1) == null ? originalCount : match.group(1);
         int rate = match.group(2) == null ? 0 : Integer.parseInt(match.group(2));
-        if (size == null || !size.matches("[1-9][0-9]{0,3}") || Integer.parseInt(size) > 1000 || rate > 50) {
+        boolean heldOut = batch.startsWith("h42-");
+        if (size == null || !size.matches("[1-9][0-9]{0,4}") || Integer.parseInt(size) > (heldOut ? 10_000 : 1000)
+                || rate > (heldOut ? 100 : 50)) {
             throw new IllegalArgumentException("Check the original replay size and rate.");
         }
         return new ReplayComparison(batch, Integer.parseInt(size), rate);
