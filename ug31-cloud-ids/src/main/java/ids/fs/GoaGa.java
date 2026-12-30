@@ -2,6 +2,10 @@ package ids.fs;
 
 import ids.model.Classifier;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -21,6 +25,11 @@ import java.util.stream.IntStream;
  * fitness evaluations inside a phase are independent and can run in parallel (or as separate cloud tasks).
  *
  * GOA constants f=0.5, l=1.5 and cMax/cMin come from the original GOA reference implementation, not from Bakro et al.
+ *
+ * Scoring is done by an {@link Evaluator}. The default trains the forests on this machine (in parallel threads);
+ * ids.cloud.CloudFitness sends the same work to Fargate containers instead (Member 2's parallel GOA-GA). Each phase
+ * collects the feature subsets that are not in the cache yet and hands them to the evaluator in one batch, so the
+ * search and its result are the same whichever evaluator is used.
  */
 public final class GoaGa {
     public record Config(int agents, int iterations, double w, double cMax, double cMin, int tournament,
@@ -33,19 +42,41 @@ public final class GoaGa {
         public int selectedCount() { int c = 0; for (boolean b : mask) if (b) c++; return c; }
     }
 
+    /** Scores feature subsets: returns {fitness, validation accuracy} for each mask, in the same order. */
+    public interface Evaluator {
+        double[][] score(List<boolean[]> masks);
+    }
+
     private static final double F = 0.5, L = 1.5;
     private final Config cfg;
-    private final double[][] xTr, xVal;
-    private final int[] yTr, yVal;
-    private final Supplier<Classifier> factory;
+    private final Evaluator evaluator;
     private final int d;
     private final ConcurrentHashMap<String, double[]> cache = new ConcurrentHashMap<>();
-    private final AtomicInteger trainings = new AtomicInteger(), hits = new AtomicInteger();
+    private final AtomicInteger trainings = new AtomicInteger(), hits = new AtomicInteger(), batches = new AtomicInteger();
 
+    /** Trains the forests on this machine. */
     public GoaGa(Config cfg, double[][] xTr, int[] yTr, double[][] xVal, int[] yVal, Supplier<Classifier> factory) {
-        this.cfg = cfg; this.xTr = xTr; this.yTr = yTr; this.xVal = xVal; this.yVal = yVal; this.factory = factory;
-        this.d = xTr[0].length;
+        this(cfg, xTr[0].length, local(xTr, yTr, xVal, yVal, factory, cfg.w(), cfg.parallel()));
     }
+
+    /** Uses any evaluator, e.g. one that sends the training work to cloud containers. d = number of features. */
+    public GoaGa(Config cfg, int d, Evaluator evaluator) {
+        this.cfg = cfg; this.d = d; this.evaluator = evaluator;
+    }
+
+    /** The default evaluator: train and score each subset here, in parallel threads if parallel is true. */
+    public static Evaluator local(double[][] xTr, int[] yTr, double[][] xVal, int[] yVal, Supplier<Classifier> factory,
+                                  double w, boolean parallel) {
+        return masks -> {
+            double[][] out = new double[masks.size()][];
+            IntStream s = IntStream.range(0, masks.size());
+            (parallel ? s.parallel() : s).forEach(i -> out[i] = fitness(xTr, yTr, xVal, yVal, masks.get(i), factory.get(), w));
+            return out;
+        };
+    }
+
+    /** Number of times the evaluator was asked for a batch of new subsets (rounds of real training work). */
+    public int batches() { return batches.get(); }
 
     public Result run() {
         Random rnd = new Random(cfg.seed());
@@ -130,31 +161,70 @@ public final class GoaGa {
 
     // ---- fitness (Equation 2): validation accuracy + w * (1 - selected/total); results cached per feature subset ----
     private double[] evaluateAll(double[][] positions) {
-        double[] out = new double[positions.length];
-        IntStream s = IntStream.range(0, positions.length);
-        (cfg.parallel() ? s.parallel() : s).forEach(i -> out[i] = evaluate(positions[i])[0]);
+        int n = positions.length;
+        String[] keys = new String[n];
+        Map<String, boolean[]> todo = new LinkedHashMap<>(); // subsets not seen before, each once
+        for (int i = 0; i < n; i++) {
+            boolean[] mask = toMask(positions[i]);
+            keys[i] = key(mask);
+            if (cache.containsKey(keys[i]) || todo.containsKey(keys[i])) hits.incrementAndGet();
+            else todo.put(keys[i], mask);
+        }
+        if (!todo.isEmpty()) {
+            double[][] scores = evaluator.score(new ArrayList<>(todo.values()));
+            if (scores.length != todo.size()) throw new IllegalStateException("Evaluator returned " + scores.length + " scores for " + todo.size() + " subsets");
+            int j = 0;
+            for (String k : todo.keySet()) cache.put(k, scores[j++]);
+            trainings.addAndGet(todo.size());
+            batches.incrementAndGet();
+        }
+        double[] out = new double[n];
+        for (int i = 0; i < n; i++) out[i] = cache.get(keys[i])[0];
         return out;
     }
 
     private double[] evaluate(double[] position) {
-        boolean[] mask = toMask(position);
+        evaluateAll(new double[][]{position});
+        return cache.get(key(toMask(position)));
+    }
+
+    private String key(boolean[] mask) {
         StringBuilder key = new StringBuilder(d);
         for (boolean b : mask) key.append(b ? '1' : '0');
-        double[] cached = cache.get(key.toString());
-        if (cached != null) { hits.incrementAndGet(); return cached; }
+        return key.toString();
+    }
 
+    /**
+     * Fitness of one feature subset (paper, Equation 2): train clf on the selected columns of the training data, then
+     * validation accuracy + w * (1 - selected/total). Returns {fitness, accuracy}. Used by the local evaluator and by
+     * the cloud fitness workers, so both compute exactly the same thing.
+     */
+    public static double[] fitness(double[][] xTr, int[] yTr, double[][] xVal, int[] yVal, boolean[] mask,
+                                   Classifier clf, double w) {
         int[] cols = columns(mask);
-        Classifier clf = factory.get();
         clf.fit(project(xTr, cols), yTr);
         int[] pred = clf.predict(project(xVal, cols));
         int ok = 0;
         for (int i = 0; i < pred.length; i++) if (pred[i] == yVal[i]) ok++;
         double acc = (double) ok / pred.length;
-        double fitness = acc + cfg.w() * (1.0 - (double) cols.length / d);
-        trainings.incrementAndGet();
-        double[] v = {fitness, acc};
-        cache.putIfAbsent(key.toString(), v);
-        return v;
+        return new double[]{acc + w * (1.0 - (double) cols.length / mask.length), acc};
+    }
+
+    /** A feature subset as text, e.g. "0110...", one character per feature (used in cloud messages too). */
+    public static String maskText(boolean[] mask) {
+        StringBuilder sb = new StringBuilder(mask.length);
+        for (boolean b : mask) sb.append(b ? '1' : '0');
+        return sb.toString();
+    }
+
+    public static boolean[] maskFromText(String text) {
+        boolean[] m = new boolean[text.length()];
+        for (int k = 0; k < m.length; k++) {
+            char c = text.charAt(k);
+            if (c != '0' && c != '1') throw new IllegalArgumentException("mask must be 0s and 1s");
+            m[k] = c == '1';
+        }
+        return m;
     }
 
     private boolean[] toMask(double[] position) {
