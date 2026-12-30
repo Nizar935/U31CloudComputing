@@ -27,6 +27,8 @@ import java.util.function.Supplier;
  *   drop=a,b,c     columns to leave out
  * Model:   model=smile|centroid trees=35 fstrees=35 (trees used inside GOA-GA; fewer is faster) seed=42
  * GOA-GA:  agents=15 iters=30 w=0.01
+ *          fitness=cloud  score the feature subsets on ECS Fargate fitness workers instead of this machine
+ *                         (Member 2's parallel GOA-GA; see PARALLEL-GOAGA.md). Extra: project=ug31 region=us-east-1
  * Output:  save=models/ids-model.bin (trained selected-features model)  results=results/run.json
  */
 public final class Main {
@@ -96,9 +98,13 @@ public final class Main {
         // 5: GOA-GA on balanced training data, scored on the (unbalanced, untouched-by-resampling) validation set
         GoaGa.Config cfg = new GoaGa.Config(Integer.parseInt(a.getOrDefault("agents", "15")), Integer.parseInt(a.getOrDefault("iters", "30")),
                 Double.parseDouble(a.getOrDefault("w", "0.01")), 1.0, 0.00004, 3, 0.1, 0.1, 0.5, seed, true);
+        ids.cloud.CloudFitness cloud = "cloud".equals(a.get("fitness"))
+                ? ids.cloud.CloudFitness.fromArgs(a, new ids.cloud.FitnessData(bal.x(), bal.y(), xVal, yVal), cfg.w(), modelName, fsTrees, seed)
+                : null; // the data upload happens here, before the timer starts
         long t0 = System.nanoTime();
-        GoaGa.Result fs = new GoaGa(cfg, bal.x(), bal.y(), xVal, yVal, fsFactory).run();
+        GoaGa.Result fs = (cloud == null ? new GoaGa(cfg, bal.x(), bal.y(), xVal, yVal, fsFactory) : new GoaGa(cfg, ds.features(), cloud)).run();
         double fsSec = (System.nanoTime() - t0) / 1e9;
+        if (cloud != null) { cloud.report(res); cloud.close(); } else res.put("fitnessMode", "local");
         System.out.printf("GOA-GA: %d of %d features selected in %.1fs (%d classifier trainings, %d cache hits)%n",
                 fs.selectedCount(), ds.features(), fsSec, fs.trainings(), fs.cacheHits());
         List<String> selected = new ArrayList<>();
