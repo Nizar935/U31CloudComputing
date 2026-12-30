@@ -46,6 +46,10 @@ final class ResultsHttp {
 
     private static void handle(HttpExchange exchange, PredictionStore store) throws IOException {
         var uri = exchange.getRequestURI();
+        if ("/replay".equals(uri.getRawPath()) && ReplayPanel.enabled()) {
+            ReplayPanel.handle(exchange, store);
+            return;
+        }
         if ("/health".equals(uri.getRawPath()) && "GET".equals(exchange.getRequestMethod())) {
             respond(exchange, 200, Map.of("status", "up"));
             return;

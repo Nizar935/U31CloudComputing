@@ -1,21 +1,22 @@
 package ids.results;
 
+import ids.cloud.LocalBatchWorker;
+import ids.data.UnswLoader;
 import ids.ingest.LocalReceiver;
 import ids.model.IdsModel;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.HexFormat;
-import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
 
 public final class LocalReplayCheck {
-    private record Message(String runId, String recordId, Map<String, String> features) {}
-
     public static void main(String[] args) throws Exception {
         if (args.length > 5) throw new IllegalArgumentException("Usage: [run-id [raw.csv [rows [records-per-second [team-model.bin]]]]]");
         String run = args.length > 0 ? args[0] : "model-check";
@@ -38,12 +39,12 @@ public final class LocalReplayCheck {
             String table = System.getenv().getOrDefault("RESULTS_TABLE", "ug31-results");
             PredictionStore.createTable(db, table);
             var store = new PredictionStore(db, table);
+            var worker = new LocalBatchWorker(db, table, model, version);
             boolean existing = !store.recent(run, 1, null).results().isEmpty();
             String endpoint = "http://127.0.0.1:" + receiver.getAddress().getPort() + "/records";
             var replay = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                     "-cp", System.getProperty("java.class.path"), "ids.replay.TrafficReplay",
                     csv.toString(), run, String.valueOf(expected), String.valueOf(rate), endpoint).inheritIO().start();
-            var counts = new TreeMap<String, Integer>();
             int processed = 0;
             try {
                 boolean senderFinished;
@@ -51,16 +52,15 @@ public final class LocalReplayCheck {
                     senderFinished = replay.waitFor(40, TimeUnit.MILLISECONDS);
                     // The receiver publishes a complete JSON file by atomic rename.
                     try (var files = Files.newDirectoryStream(queue, "*.json")) {
+                        var batch = new ArrayList<Path>(10);
                         for (var file : files) {
-                            long queuedAt = Files.getLastModifiedTime(file).toMillis();
-                            var message = ResultsHttp.JSON.readValue(file.toFile(), Message.class);
-                            if (!run.equals(message.runId())) throw new IllegalStateException("Run ID changed in transit");
-                            String predicted = model.predict(message.features());
-                            store.save(run, message.recordId(), version, predicted, queuedAt);
-                            Files.delete(file);
-                            counts.merge(predicted, 1, Integer::sum);
-                            processed++;
+                            batch.add(file);
+                            if (batch.size() == 10) {
+                                processed += worker.process(batch);
+                                batch.clear();
+                            }
                         }
+                        if (!batch.isEmpty()) processed += worker.process(batch);
                     }
                 } while (!senderFinished);
                 if (replay.exitValue() != 0) throw new IllegalStateException("Replay failed");
@@ -74,7 +74,10 @@ public final class LocalReplayCheck {
             var report = ReplayReport.read(store, run, csv.getFileName().toString(), expected);
             report.printCounts();
             if (!report.complete()) throw new IllegalStateException("Incomplete run");
-            System.out.println(version + " predictions: " + counts);
+            if (report.mixedModels() || !version.equals(report.model())) {
+                throw new IllegalStateException("Run contains results from another model. Use a fresh run ID.");
+            }
+            verifyPredictions(store, run, csv, expected, model);
             if (existing) System.out.println("Run ID already used. Use a fresh ID for a new timing measurement.");
             else report.printTiming();
         } finally {
@@ -84,5 +87,29 @@ public final class LocalReplayCheck {
             }
             Files.delete(queue);
         }
+    }
+
+    // Check each worker result against the original CSV after the timed replay has finished.
+    private static void verifyPredictions(PredictionStore store, String run, Path csv, int expected,
+                                          IdsModel model) throws IOException {
+        var columns = UnswLoader.columns(Path.of("data", "NUSW-NB15_features.csv"));
+        var counts = new TreeMap<String, Integer>();
+        try (var reader = Files.newBufferedReader(csv)) {
+            for (int row = 1; row <= expected; row++) {
+                String id = csv.getFileName() + ":" + row;
+                String line = reader.readLine();
+                if (line == null) throw new IOException("Missing CSV row " + id);
+                var fields = UnswLoader.record(columns, line);
+                fields.remove("Label");
+                fields.remove("attack_cat");
+                String prediction = model.predict(fields);
+                var saved = store.get(run, id).orElseThrow();
+                if (!prediction.equals(saved.predictedClass()) || saved.alert() != IdsModel.isAttack(prediction)) {
+                    throw new IllegalStateException("Prediction or alert differs for " + id);
+                }
+                counts.merge(prediction, 1, Integer::sum);
+            }
+        }
+        System.out.println("Verified " + expected + " predictions against the saved model: " + counts);
     }
 }

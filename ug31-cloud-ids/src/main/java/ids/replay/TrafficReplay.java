@@ -10,9 +10,24 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.StringJoiner;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiFunction;
+import java.util.function.IntConsumer;
 
 public final class TrafficReplay {
+    private record Receipt(String id, String payload, int attempt, int status) {
+        boolean retryable() {
+            return status == 0 || status == 429 || status == 502 || status == 503 || status == 504;
+        }
+    }
+
+    private static void submit(HttpClient client, HttpRequest request, String id, String payload, int attempt,
+                               ArrayBlockingQueue<Receipt> receipts) {
+        client.sendAsync(request, HttpResponse.BodyHandlers.discarding())
+                .whenComplete((response, failure) -> receipts.add(
+                        new Receipt(id, payload, attempt, failure == null ? response.statusCode() : 0)));
+    }
     // The four raw CSVs have no header. Column 44's name in the feature guide contains a stray space.
     private static final String[] FEATURES = (
             "srcip sport dstip dsport proto state dur sbytes dbytes sttl dttl sloss dloss service " +
@@ -23,14 +38,27 @@ public final class TrafficReplay {
 
     public static void main(String[] args) throws InterruptedException {
         try {
-            System.exit(replay(args));
+            System.exit(replay(args, TrafficReplay::plainRequest));
         } catch (IOException | IllegalArgumentException e) {
             System.err.println("Replay stopped: " + e.getMessage());
             System.exit(1);
         }
     }
 
-    private static int replay(String[] args) throws IOException, InterruptedException {
+    private static HttpRequest plainRequest(URI endpoint, String body) {
+        return HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    static int replay(String[] args, BiFunction<URI, String, HttpRequest> requestFactory)
+            throws IOException, InterruptedException {
+        return replay(args, requestFactory, null, count -> {});
+    }
+
+    static int replay(String[] args, BiFunction<URI, String, HttpRequest> requestFactory,
+                      String model, IntConsumer progress)
+            throws IOException, InterruptedException {
         if (args.length < 4 || args.length > 5) {
             System.err.println("Usage: TrafficReplay <raw.csv> <run-id> <limit> <records-per-second> [endpoint]");
             return 2;
@@ -47,51 +75,73 @@ public final class TrafficReplay {
         HttpClient client = endpoint == null ? null : HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5)).build();
         long interval = Math.round(1_000_000_000.0 / rate);
+        // Only the signed dashboard sender uses concurrent delivery. Keep CLI requests sequential.
+        int capacity = model == null ? 1 : 6;
+        var receipts = new ArrayBlockingQueue<Receipt>(capacity);
+        int pending = 0;
+        boolean stopped = false;
         long lastStart = 0;
         int rows = 0;
         int accepted = 0;
+        int retries = 0;
         try (BufferedReader reader = Files.newBufferedReader(file)) {
             String line;
-            while (rows < limit && (line = reader.readLine()) != null) {
+            while (pending > 0 || (!stopped && rows < limit)) {
+                if (pending > 0 && (pending == capacity || rows == limit || stopped || !receipts.isEmpty())) {
+                    Receipt receipt = receipts.take();
+                    pending--;
+                    if (receipt.status() == 202) {
+                        progress.accept(++accepted);
+                    } else if (model != null && !stopped && receipt.retryable() && receipt.attempt() < 3) {
+                        // Sign again, keeping both IDs so an unconfirmed first delivery cannot add a second result.
+                        Thread.sleep(250L << (receipt.attempt() - 1));
+                        HttpRequest retry = requestFactory.apply(endpoint, receipt.payload());
+                        lastStart = System.nanoTime();
+                        pending++;
+                        retries++;
+                        submit(client, retry, receipt.id(), receipt.payload(), receipt.attempt() + 1, receipts);
+                    } else {
+                        System.err.printf("%s delivery unconfirmed (status %d)%n", receipt.id(), receipt.status());
+                        if (model != null || receipt.status() == 401 || receipt.status() == 403) stopped = true;
+                    }
+                    continue;
+                }
+                line = reader.readLine();
+                if (line == null) {
+                    stopped = true;
+                    continue;
+                }
                 if (rows == 0 && line.startsWith("\uFEFF")) {
                     line = line.substring(1);
                 }
                 String id = file.getFileName() + ":" + (rows + 1);
-                String payload = payload(runId, id, line);
+                String payload = payload(runId, id, line, model);
                 if (rows > 0) {
                     TimeUnit.NANOSECONDS.sleep(interval - (System.nanoTime() - lastStart));
                 }
-                lastStart = System.nanoTime();
-                rows++;
                 if (endpoint == null) {
+                    lastStart = System.nanoTime();
+                    rows++;
                     System.out.println(payload);
                     continue;
                 }
-                HttpRequest request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
-                        .header("Content-Type", "application/json")
-                        .POST(HttpRequest.BodyPublishers.ofString(payload)).build();
-                try {
-                    int status = client.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-                    if (status == 202) {
-                        accepted++;
-                    } else {
-                        System.err.printf("%s returned HTTP %d%n", id, status);
-                    }
-                } catch (IOException e) {
-                    System.err.printf("%s delivery unconfirmed: %s%n", id, e);
-                }
+                HttpRequest request = requestFactory.apply(endpoint, payload);
+                lastStart = System.nanoTime();
+                rows++;
+                pending++;
+                submit(client, request, id, payload, 1, receipts);
             }
         }
         if (endpoint == null) {
             System.err.printf("Previewed %d records%n", rows);
         } else {
-            System.err.printf("Attempted %d, accepted %d, unconfirmed %d%n", rows, accepted, rows - accepted);
-            if (rows != accepted) return 1;
+            System.err.printf("Attempted %d, accepted %d, unconfirmed %d, retries %d%n", rows, accepted, rows - accepted, retries);
+            if (rows != accepted || (model != null && rows != limit)) return 1;
         }
         return 0;
     }
 
-    private static String payload(String runId, String id, String line) {
+    private static String payload(String runId, String id, String line, String model) {
         String[] cells = line.split(",", -1);
         if (cells.length != FEATURES.length + 2) {
             throw new IllegalArgumentException(id + ": expected a headerless 49-column UNSW-NB15 traffic row.");
@@ -105,7 +155,8 @@ public final class TrafficReplay {
         for (int i = 0; i < FEATURES.length; i++) {
             features.add(quote(FEATURES[i]) + ":" + quote(cells[i].trim()));
         }
-        return "{\"runId\":" + quote(runId) + ",\"recordId\":" + quote(id) + ",\"features\":" + features + "}";
+        String choice = model == null ? "" : ",\"modelVersion\":" + quote(model);
+        return "{\"runId\":" + quote(runId) + ",\"recordId\":" + quote(id) + choice + ",\"features\":" + features + "}";
     }
 
     private static String quote(String value) {

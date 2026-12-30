@@ -1,6 +1,6 @@
 # Continuous Integration (Member 2): on every push and pull request, run the detection and worker tests, check
 # the worker's Docker image builds, and build and test Member 3's ingestion Lambda.
-# Needs no AWS access, so it works even when the Learner Lab session is off.
+# The Terraform tests use a simulated AWS provider and no account credentials.
 name: CI
 
 on:
@@ -59,3 +59,15 @@ jobs:
 
       - name: Ingestion Lambda tests and jar
         run: mvn -B -f ingestion/pom.xml verify
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.13.5
+
+      - name: Check infrastructure without deploying
+        working-directory: infra
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false -lockfile=readonly
+          terraform validate
+          terraform test

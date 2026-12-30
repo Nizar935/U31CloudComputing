@@ -23,6 +23,32 @@ public final class PredictionStore {
     public record Page(List<Result> results, Position next) {}
     record RunKey(String run, String record) {}
     record RunPage(List<String> runs, RunKey next) {}
+    record SavedPairs(Map<String, Long> saved, RunKey next) {}
+
+    // One representative record per run. Only scan on demand and limit work per page.
+    SavedPairs savedPairs(RunKey after) {
+        var scan = ScanRequest.builder().tableName(table).projectionExpression("runId, storedAtMillis")
+                .filterExpression("recordId = :first")
+                .expressionAttributeValues(Map.of(":first", text("heldout-42.csv:1")));
+        if (after != null) {
+            checkKey(after.run(), 2048, "runId");
+            checkKey(after.record(), 1024, "recordId");
+            scan.exclusiveStartKey(Map.of("runId", text(after.run()), "recordId", text(after.record())));
+        }
+        Map<String, Long> saved = new HashMap<>();
+        for (int i = 0; i < 32; i++) {
+            var page = db.scan(scan.build());
+            for (var row : page.items()) {
+                String id = row.get("runId").s();
+                if (id.startsWith("all-features-h42-")) saved.put(id, Long.parseLong(row.get("storedAtMillis").n()));
+            }
+            var key = page.lastEvaluatedKey();
+            if (key.isEmpty()) return new SavedPairs(saved, null);
+            if (i == 31) return new SavedPairs(saved, new RunKey(key.get("runId").s(), key.get("recordId").s()));
+            scan.exclusiveStartKey(key);
+        }
+        throw new IllegalStateException("Unexpected scan state");
+    }
 
     RunPage browseRuns(RunKey after) {
         var request = ScanRequest.builder().tableName(table).projectionExpression("runId").limit(100);
@@ -82,9 +108,9 @@ public final class PredictionStore {
     Iterable<Map<String, AttributeValue>> reportRows(String runId) {
         checkKey(runId, 2048, "runId");
         return db.queryPaginator(r -> r.tableName(table).indexName(BY_TIME).keyConditionExpression("runId = :run")
-                .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true).limit(100)
-                .expressionAttributeNames(Map.of("#flag", "alert"))
-                .projectionExpression("recordId, modelVersion, #flag, queuedAtMillis, storedAtMillis, latencyMs")).items();
+                .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true).limit(1000)
+                .expressionAttributeNames(Map.of("#flag", "alert", "#worker", "worker"))
+                .projectionExpression("recordId, modelVersion, predictedClass, #flag, queuedAtMillis, storedAtMillis, latencyMs, #worker")).items();
     }
 
     public Optional<Result> get(String runId, String recordId) {
@@ -96,11 +122,19 @@ public final class PredictionStore {
     }
 
     public Page recent(String runId, int limit, Position after) {
+        return queryPage(runId, limit, after, false);
+    }
+
+    Position newerCursor(String runId, int limit, Position after) {
+        return queryPage(runId, limit, after, true).next();
+    }
+
+    private Page queryPage(String runId, int limit, Position after, boolean ascending) {
         checkKey(runId, 2048, "runId");
         if (limit < 1 || limit > 100) throw new IllegalArgumentException("limit must be between 1 and 100");
         var request = QueryRequest.builder().tableName(table).indexName(BY_TIME)
                 .keyConditionExpression("runId = :run").expressionAttributeValues(Map.of(":run", text(runId)))
-                .consistentRead(true).scanIndexForward(false).limit(limit);
+                .consistentRead(true).scanIndexForward(ascending).limit(limit);
         if (after != null) {
             if (!runId.equals(after.runId())) throw new IllegalArgumentException("Cursor belongs to another run");
             checkKey(after.recordId(), 1024, "cursor recordId");

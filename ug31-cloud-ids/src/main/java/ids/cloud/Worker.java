@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Settings come from environment variables (set by Terraform in the ECS task definition):
  *   QUEUE_URL      the SQS queue to read                      (required)
  *   TABLE_NAME     the DynamoDB results table                 (required)
- *   AWS_REGION     default us-east-1
+ *   AWS_REGION     default eu-west-2
  *   MODEL_VERSION  stored with every result                   default selected-features
  *   MODEL_BUCKET   S3 bucket to download the model from       (optional; else MODEL_PATH is used)
  *   MODEL_KEY      key of the model in that bucket            default models/ids-model.bin
@@ -45,7 +45,7 @@ public final class Worker {
 
     private final SqsClient sqs;
     private final DynamoDbClient dynamo;
-    private final IdsModel model;
+    private final Map<String, IdsModel> models;
     private final String queueUrl;
     private final String table;
     private final String modelVersion;
@@ -55,21 +55,32 @@ public final class Worker {
 
     Worker(SqsClient sqs, DynamoDbClient dynamo, IdsModel model, String queueUrl, String table,
            String modelVersion, String workerId) {
-        this.sqs = sqs; this.dynamo = dynamo; this.model = model; this.queueUrl = queueUrl;
+        this(sqs, dynamo, Map.of(modelVersion, model), queueUrl, table, modelVersion, workerId);
+    }
+
+    Worker(SqsClient sqs, DynamoDbClient dynamo, Map<String, IdsModel> models, String queueUrl, String table,
+           String modelVersion, String workerId) {
+        this.sqs = sqs; this.dynamo = dynamo; this.models = Map.copyOf(models); this.queueUrl = queueUrl;
         this.table = table; this.modelVersion = modelVersion; this.workerId = workerId;
     }
 
     public static void main(String[] args) throws Exception {
         String queueUrl = required("QUEUE_URL");
         String table = required("TABLE_NAME");
-        Region region = Region.of(env("AWS_REGION", "us-east-1"));
+        Region region = Region.of(env("AWS_REGION", "eu-west-2"));
 
         SqsClient sqs = SqsClient.builder().region(region).build();
         DynamoDbClient dynamo = DynamoDbClient.builder().region(region).build();
-        IdsModel model = IdsModel.load(modelFile(region));
-        log("Model loaded: uses " + model.usedColumns().size() + " columns, info " + model.info());
-
-        Worker w = new Worker(sqs, dynamo, model, queueUrl, table, env("MODEL_VERSION", "selected-features"), hostName());
+        String version = env("MODEL_VERSION", "selected-features");
+        Map<String, IdsModel> models = new HashMap<>();
+        models.put(version, loadModel(region, env("MODEL_KEY", "models/ids-model.bin"), System.getenv("MODEL_SHA256")));
+        if (System.getenv("SECOND_MODEL_KEY") != null) {
+            String other = required("SECOND_MODEL_VERSION");
+            if (other.equals(version)) throw new IllegalArgumentException("Expected two different models");
+            models.put(other, loadModel(region, required("SECOND_MODEL_KEY"), required("SECOND_MODEL_SHA256")));
+        }
+        models.forEach((name, model) -> log("Loaded " + name + " with " + model.usedColumns().size() + " columns"));
+        Worker w = new Worker(sqs, dynamo, models, queueUrl, table, version, hostName());
 
         // ECS sends SIGTERM when it stops a task (for example when autoscaling removes a worker).
         // Finish the current batch, then exit, so no record is half-processed.
@@ -112,6 +123,10 @@ public final class Worker {
         }
     }
 
+    private String versionOf(RecordMessage record) {
+        return record.modelVersion() == null ? modelVersion : record.modelVersion();
+    }
+
     /** Classify one batch and save the results. Only records whose result was saved are deleted from the queue. */
     void processBatch(List<Message> batch) {
         // 1. Read each message. A broken message is left on the queue (it will end in the dead-letter queue).
@@ -119,7 +134,9 @@ public final class Worker {
         List<RecordMessage> records = new ArrayList<>();
         for (Message m : batch) {
             try {
-                records.add(RecordMessage.parse(m.body()));
+                var record = RecordMessage.parse(m.body());
+                if (!models.containsKey(versionOf(record))) throw new IllegalArgumentException("Model not loaded");
+                records.add(record);
                 okMessages.add(m);
             } catch (IllegalArgumentException e) {
                 failed++;
@@ -156,6 +173,21 @@ public final class Worker {
 
     /** Returns one verdict per record, or null for a record the model could not read. */
     List<String> classify(List<RecordMessage> records) {
+        // A single SQS batch can contain several replays. Keep the original order for acknowledgements.
+        Map<String, List<Integer>> groups = new LinkedHashMap<>();
+        for (int i = 0; i < records.size(); i++) {
+            groups.computeIfAbsent(versionOf(records.get(i)), key -> new ArrayList<>()).add(i);
+        }
+        List<String> results = new ArrayList<>(Collections.nCopies(records.size(), null));
+        groups.forEach((version, indices) -> {
+            var batch = indices.stream().map(records::get).toList();
+            var labels = predict(models.get(version), batch);
+            for (int i = 0; i < indices.size(); i++) results.set(indices.get(i), labels.get(i));
+        });
+        return results;
+    }
+
+    private List<String> predict(IdsModel model, List<RecordMessage> records) {
         List<Map<String, String>> raw = new ArrayList<>(records.size());
         for (RecordMessage r : records) raw.add(r.features());
         try {
@@ -184,7 +216,7 @@ public final class Worker {
         Map<String, AttributeValue> item = new HashMap<>();
         item.put("runId", s(r.runId()));
         item.put("recordId", s(r.recordId()));
-        item.put("modelVersion", s(modelVersion));
+        item.put("modelVersion", s(versionOf(r)));
         item.put("predictedClass", s(verdict));
         item.put("alert", AttributeValue.builder().bool(IdsModel.isAttack(verdict)).build());
         item.put("storedAtMillis", n(storedAt));
@@ -210,16 +242,19 @@ public final class Worker {
     // ---- start-up helpers ----
 
     /** Downloads the model from S3 if MODEL_BUCKET is set, otherwise uses the local file. */
-    private static Path modelFile(Region region) throws Exception {
+    private static IdsModel loadModel(Region region, String key, String expected) throws Exception {
         String bucket = System.getenv("MODEL_BUCKET");
-        if (bucket == null || bucket.isBlank()) return Path.of(env("MODEL_PATH", "models/ids-model.bin"));
-        String key = env("MODEL_KEY", "models/ids-model.bin");
+        if (bucket == null || bucket.isBlank()) return IdsModel.load(Path.of(env("MODEL_PATH", "models/ids-model.bin")));
         Path target = Files.createTempDirectory("model").resolve("ids-model.bin");
         try (S3Client s3 = S3Client.builder().region(region).build()) {
             s3.getObject(g -> g.bucket(bucket).key(key), ResponseTransformer.toFile(target));
         }
         log("Downloaded s3://" + bucket + "/" + key);
-        return target;
+        if (expected != null) {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(target));
+            if (!HexFormat.of().formatHex(digest).equals(expected)) throw new IllegalStateException("Model checksum mismatch");
+        }
+        return IdsModel.load(target);
     }
 
     private static String required(String name) {

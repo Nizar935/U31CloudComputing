@@ -83,6 +83,65 @@ main > .button + .run-heading { margin-top: 16px; }
 .run-list, .breakdown ul { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 0; padding: 0; }
 .button { display: inline-flex; align-items: center; min-height: 42px; border: 1px solid #94b3a7; border-radius: 7px; background: #f3f8f5; padding: 8px 14px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; max-width: 100%; }
 .button:hover { background: #e2efe7; border-color: #497a68; }
+.dashboard-heading, .replay-run { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; }
+.dashboard-heading { margin-bottom:30px; }
+.dashboard-heading h1 { margin:0; }
+.button.start-replay { background:#19644e; color:white; border-color:#19644e; }
+.button.start-replay:hover { background:#104737; }
+.replay-panel { padding:clamp(20px, 3vw, 34px); margin-bottom:24px; border-top:4px solid #308168; }
+.replay-panel h2 { margin:6px 0; }
+.replay-controls { display:grid; grid-template-columns:2fr 1fr 1fr auto; align-items:end; gap:16px; margin:28px 0 12px; }
+.replay-controls input, .replay-controls select { display:block; width:100%; margin-top:6px; font:400 16px "Segoe UI", sans-serif; background:white; color:#193431; border:1px solid #849d90; border-radius:6px; padding:8px 12px; height:46px; }
+.replay-controls button { height:46px; }
+.replay-run { padding-top:18px; margin-top:18px; border-top:1px solid #dce4de; font-variant-numeric:tabular-nums; }
+.replay-run p, .replay-note { font-size:14px; overflow-wrap:anywhere; }
+.run-heading { flex-wrap: wrap; }
+.run-heading > div { min-width: 0; }
+.replay-panel > .button { margin-top: 18px; }
+.compare-older { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.compare-older input { display: block; width: 100%; margin-top: 4px; }
+.compare-nav, .comparison { margin-bottom: 20px; }
+.comparison { font-variant-numeric: tabular-nums; }
+.comparison:first-of-type { border-top: 4px solid #308168; }
+.comparison h2 { margin-top: 4px; }
+.comparison tbody th { background: transparent; border-top: 1px solid #e1e8e2; }
+.comparison td, .comparison th { width: 33.33%; white-space: normal; }
+.comparison td { font-size: 16px; font-weight: 600; }
+.comparison-note { padding: 16px 24px; border-top: 1px solid #e1e8e2; font-size: 14px; }
+.comparison-note p + p { margin-top: 8px; }
+.pair {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding: 18px 0;
+    border-top: 1px solid #dce4de;
+}
+.pair .label { font-weight: 400; margin-top: 5px; overflow-wrap: anywhere; }
+.pair .button:last-child { background: #e2f4ec; border-color: #81b39d; }
+.jumps { padding: 0 24px 18px; }
+.jumps .button { min-height: 36px; padding-block: 6px; }
+.comparison-note summary { color: #176854; font-weight: 600; cursor: pointer; }
+.comparison-note p + details, .comparison-note summary + p { margin-top: 10px; }
+#usage tbody tr:last-child { background: #ecf8f1; }
+#metrics, #usage, #differences { scroll-margin-top: 14px; }
+.main-nav { gap: 8px; }
+.run-heading .actions { flex: 0 1 auto; }
+.pair .actions, .main-nav { max-width: 100%; }
+@media (max-width: 600px) {
+    .main-nav .button, .pair .button, .jumps .button { font-size: 13px; padding-inline: 10px; }
+    .jumps { padding: 0 16px 16px; }
+    .lookup { padding: 16px; }
+    .record-detail dl { grid-template-columns: 1fr; gap: 4px; }
+}
+@media (max-width: 600px) {
+    .comparison table { min-width: 0; table-layout: fixed; }
+    .comparison th, .comparison td { padding: 10px; font-size: 13px; overflow-wrap: anywhere; }
+    .comparison-note { padding: 16px; }
+}
+@media(max-width:900px) { .replay-controls { grid-template-columns:1fr 1fr; } .replay-controls label:first-of-type, .replay-controls button { grid-column:1/-1; } }
+@media(max-width:480px) { .replay-controls { grid-template-columns:1fr; } .replay-run div { width:100%; } }
 .actions { gap: 8px; }
 .button.record-link { min-height: 30px; padding: 3px 10px; font-size: 13px; }
 .status-filter .flagged-filter[aria-current] { color: #713710; background: #ffead7; border-color: #c9824f; }

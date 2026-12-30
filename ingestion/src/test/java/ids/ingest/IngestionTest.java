@@ -33,6 +33,19 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 
 class IngestionTest {
+    @Test void keepsOnlyKnownModelVersionsOutsideTheFeatures() throws Exception {
+        var row = (ObjectNode) Ingestion.JSON.readTree(replay().lines().findFirst().orElseThrow());
+        var queued = new ArrayList<String>();
+        var receiver = new Ingestion(queued::add);
+        for (String version : List.of("all-features", "selected-features")) {
+            row.put("modelVersion", version);
+            assertEquals(202, receiver.accept(Ingestion.JSON.writeValueAsBytes(row)).status());
+            assertEquals(row, Ingestion.JSON.readTree(queued.get(queued.size() - 1)));
+        }
+        row.put("modelVersion", "unknown");
+        assertEquals(400, receiver.accept(Ingestion.JSON.writeValueAsBytes(row)).status());
+        assertEquals(2, queued.size());
+    }
     private static final Path ROOT = Path.of("..").toAbsolutePath().normalize();
     private static final Path REPLAY = ROOT.resolve("ug31-cloud-ids/src/main/java/ids/replay/TrafficReplay.java");
     @TempDir Path queue;

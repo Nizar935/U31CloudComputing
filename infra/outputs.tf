@@ -1,8 +1,8 @@
 # Printed after terraform apply (and any time with: terraform output)
 
 output "records_endpoint" {
-  description = "POST records here, e.g. with TrafficReplay (the end-to-end path)."
-  value       = "${aws_apigatewayv2_api.records.api_endpoint}/records"
+  description = "Signed replay endpoint for AwsTrafficReplay."
+  value       = var.run_services ? "${aws_apigatewayv2_api.records.api_endpoint}/records" : null
 }
 
 output "queue_url" {
@@ -25,7 +25,7 @@ output "results_table" {
 }
 
 output "model_bucket" {
-  value = data.aws_s3_bucket.models.id
+  value = aws_s3_bucket.models.id
 }
 
 output "cluster_name" {
@@ -33,5 +33,5 @@ output "cluster_name" {
 }
 
 output "service_name" {
-  value = aws_ecs_service.worker.name
+  value = one(aws_ecs_service.worker[*].name)
 }

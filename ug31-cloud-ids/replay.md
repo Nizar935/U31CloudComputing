@@ -47,7 +47,9 @@ This sends the first 12 rows of `UNSW-NB15_4.csv` at up to 10 rows per second. T
 .\results-api\check-local-replay.cmd team-live data\UNSW-NB15_4.csv 30 1
 ```
 
-Open `team-live` on the dashboard and choose **Start live updates**. As each row arrives in the local queue, the check loads its traffic fields, calls Nizar’s saved model and saves the prediction. The page refreshes every 10 seconds. At the end the terminal checks each stored ID against its CSV row. Reusing a run ID checks redelivery and keeps the original results. For another timing measurement, use a new ID.
+Open `team-live` on the dashboard and choose **Start live updates**. The page refreshes every 10 seconds. We use a local file queue to pass the records to Muhammed’s worker in batches of up to 10. The worker runs Nizar’s saved model and writes the predictions to DynamoDB Local.
+
+After the replay, we check every record ID, prediction and alert against the model’s output for the original CSV row. This checks that the parts work together. We still need the held-out rows and their labels to measure accuracy. Reuse a run ID to check redelivery, or use a fresh one for timing.
 
 To open the dashboard after a fresh start, package `results-api/pom.xml` using IntelliJ’s Maven **package** goal or the first command below. Start the server with the second command using the same table settings.
 

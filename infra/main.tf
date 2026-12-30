@@ -4,13 +4,7 @@
 # detection workers on Fargate (image in ECR, model in S3) -> DynamoDB results table -> CloudWatch logs ->
 # autoscaling on backlog per worker.
 #
-# Written for AWS Academy Learner Lab: we cannot create IAM roles there, so everything uses the lab's
-# existing "LabRole". In a normal AWS account you would create a separate least-privilege role per service.
-#
-#   terraform init       download the AWS provider (once)
-#   terraform plan       show what would change
-#   terraform apply      build or update everything
-#   terraform destroy    delete everything (do this after each test session to save credit)
+# See CLOUD.md for startup and shutdown.
 
 terraform {
   required_version = ">= 1.5"
@@ -33,14 +27,7 @@ provider "aws" {
 
 data "aws_caller_identity" "me" {}
 
-# Learner Lab's ready-made role. Used by ECS to pull images and write logs, by the workers to use SQS,
-# DynamoDB and S3, and by autoscaling.
-data "aws_iam_role" "lab" {
-  name = "LabRole"
-}
-
-# The default network that every AWS account has. Workers get a public IP so they can reach AWS services
-# without a NAT gateway (a NAT gateway costs money every hour).
+# Default public subnets let the tasks reach AWS services without a NAT gateway.
 data "aws_vpc" "default" {
   default = true
 }
@@ -50,32 +37,42 @@ data "aws_subnets" "default" {
     name   = "vpc-id"
     values = [data.aws_vpc.default.id]
   }
+  filter {
+    name   = "default-for-az"
+    values = ["true"]
+  }
 }
 
 locals {
   account_id = data.aws_caller_identity.me.account_id
-  model_file    = "${path.module}/../ug31-cloud-ids/models/ids-model.bin"
+  model_files = {
+    selected-features = "ids-model.bin"
+    all-features      = "ids-model-all.bin"
+  }
   ingestion_jar = "${path.module}/../ingestion/target/traffic-ingestion.jar"
 }
 
 # ---------- S3: datasets and trained models ----------
 
-# Learner Lab denies s3:GetBucketObjectLockConfiguration, which Terraform's aws_s3_bucket resource always reads,
-# so Terraform cannot manage the bucket itself. The bucket is created once with the AWS CLI
-# (aws s3 mb s3://ug31-models-ACCOUNT_ID, see CLOUD.md) and Terraform only looks it up and manages the model
-# file inside it. The bucket stays after terraform destroy; it only holds the 3.6 MB model, so it costs almost
-# nothing. New S3 buckets block all public access by default.
-data "aws_s3_bucket" "models" {
-  # Bucket names are global, so the account id makes it unique.
+resource "aws_s3_bucket" "models" {
   bucket = "${var.project}-models-${local.account_id}"
 }
 
-# Upload Member 1's trained model. Re-uploaded automatically when the file changes.
+resource "aws_s3_bucket_public_access_block" "models" {
+  bucket                  = aws_s3_bucket.models.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
 resource "aws_s3_object" "model" {
-  bucket = data.aws_s3_bucket.models.id
-  key    = "models/ids-model.bin"
-  source = local.model_file
-  etag   = filemd5(local.model_file)
+  for_each    = local.model_files
+  bucket      = aws_s3_bucket.models.id
+  key         = "models/${each.value}"
+  source      = "${path.module}/../ug31-cloud-ids/models/${each.value}"
+  source_hash = filesha256("${path.module}/../ug31-cloud-ids/models/${each.value}")
+  depends_on  = [aws_s3_bucket_public_access_block.models]
 }
 
 # ---------- SQS: the queue between the API and the workers ----------
@@ -133,7 +130,8 @@ resource "aws_dynamodb_table" "results" {
 # Build the jar first:  mvn -f ingestion/pom.xml verify   (makes ingestion/target/traffic-ingestion.jar)
 resource "aws_lambda_function" "ingestion" {
   function_name    = "${var.project}-ingestion"
-  role             = data.aws_iam_role.lab.arn # Learner Lab: LabRole can send to SQS
+  role             = aws_iam_role.service["ingestion"].arn
+  depends_on       = [aws_iam_role_policy.service, aws_cloudwatch_log_group.ingestion]
   runtime          = "java17"
   handler          = "ids.ingest.IngestionLambda::handleRequest"
   filename         = local.ingestion_jar
@@ -149,7 +147,7 @@ resource "aws_lambda_function" "ingestion" {
 }
 
 resource "aws_cloudwatch_log_group" "ingestion" {
-  name              = "/aws/lambda/${aws_lambda_function.ingestion.function_name}"
+  name              = "/aws/lambda/${var.project}-ingestion"
   retention_in_days = 7
 }
 
@@ -166,9 +164,11 @@ resource "aws_apigatewayv2_integration" "ingestion" {
 }
 
 resource "aws_apigatewayv2_route" "post_records" {
-  api_id    = aws_apigatewayv2_api.records.id
-  route_key = "POST /records"
-  target    = "integrations/${aws_apigatewayv2_integration.ingestion.id}"
+  count              = var.run_services ? 1 : 0
+  authorization_type = "AWS_IAM"
+  api_id             = aws_apigatewayv2_api.records.id
+  route_key          = "POST /records"
+  target             = "integrations/${aws_apigatewayv2_integration.ingestion.id}"
 }
 
 resource "aws_apigatewayv2_stage" "default" {
@@ -183,7 +183,7 @@ resource "aws_lambda_permission" "api" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.ingestion.function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_apigatewayv2_api.records.execution_arn}/*/*"
+  source_arn    = "${aws_apigatewayv2_api.records.execution_arn}/*/POST/records"
 }
 
 # ---------- ECR: where the worker images are stored ----------
@@ -191,7 +191,7 @@ resource "aws_lambda_permission" "api" {
 resource "aws_ecr_repository" "worker" {
   name                 = "${var.project}-worker"
   image_tag_mutability = "MUTABLE" # 'latest' is moved to each new build
-  force_delete         = true
+  force_delete         = false
 
   image_scanning_configuration {
     scan_on_push = true
@@ -247,21 +247,26 @@ resource "aws_ecs_task_definition" "worker" {
   network_mode             = "awsvpc"
   cpu                      = var.worker_cpu
   memory                   = var.worker_memory
-  execution_role_arn       = data.aws_iam_role.lab.arn # lets ECS pull the image and write logs
-  task_role_arn            = data.aws_iam_role.lab.arn # lets the worker code use SQS, DynamoDB, S3
+  execution_role_arn       = aws_iam_role.service["execution"].arn
+  task_role_arn            = aws_iam_role.service["worker"].arn
 
   container_definitions = jsonencode([{
     name      = "worker"
     image     = "${aws_ecr_repository.worker.repository_url}:${var.image_tag}"
     essential = true
-    environment = [
+    environment = concat([
       { name = "QUEUE_URL", value = aws_sqs_queue.records.url },
       { name = "TABLE_NAME", value = aws_dynamodb_table.results.name },
       { name = "AWS_REGION", value = var.region },
-      { name = "MODEL_BUCKET", value = data.aws_s3_bucket.models.id },
-      { name = "MODEL_KEY", value = aws_s3_object.model.key },
+      { name = "MODEL_BUCKET", value = aws_s3_bucket.models.id },
+      { name = "MODEL_KEY", value = aws_s3_object.model[var.model_version].key },
+      { name = "MODEL_SHA256", value = aws_s3_object.model[var.model_version].source_hash },
       { name = "MODEL_VERSION", value = var.model_version },
-    ]
+      ], local.replay_enabled ? [
+      { name = "SECOND_MODEL_VERSION", value = local.other_model },
+      { name = "SECOND_MODEL_KEY", value = aws_s3_object.model[local.other_model].key },
+      { name = "SECOND_MODEL_SHA256", value = aws_s3_object.model[local.other_model].source_hash }
+    ] : [])
     logConfiguration = {
       logDriver = "awslogs"
       options = {
@@ -275,6 +280,15 @@ resource "aws_ecs_task_definition" "worker" {
 }
 
 resource "aws_ecs_service" "worker" {
+  count                 = var.run_services ? 1 : 0
+  depends_on            = [aws_iam_role_policy.service]
+  wait_for_steady_state = true
+
+  deployment_circuit_breaker {
+    enable   = true
+    rollback = true
+  }
+
   name            = "${var.project}-worker"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.worker.arn
@@ -296,25 +310,33 @@ resource "aws_ecs_service" "worker" {
 # ---------- Autoscaling: backlog per worker ----------
 
 resource "aws_appautoscaling_target" "worker" {
+  count              = var.run_services ? 1 : 0
   service_namespace  = "ecs"
-  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.worker.name}"
+  resource_id        = "service/${aws_ecs_cluster.main.name}/${aws_ecs_service.worker[0].name}"
   scalable_dimension = "ecs:service:DesiredCount"
   min_capacity       = var.min_workers
   max_capacity       = var.max_workers
-  role_arn           = data.aws_iam_role.lab.arn # Learner Lab: autoscaling acts through LabRole
+  lifecycle {
+    precondition {
+      condition     = var.min_workers <= var.max_workers
+      error_message = "min_workers cannot exceed max_workers."
+    }
+  }
 }
 
 # Target tracking: keep (records waiting in the queue) / (running workers) near backlog_target.
 # Above it, add workers; below it, remove workers (never outside min/max).
 resource "aws_appautoscaling_policy" "backlog_per_worker" {
+  count              = var.run_services ? 1 : 0
   name               = "${var.project}-backlog-per-worker"
   policy_type        = "TargetTrackingScaling"
-  service_namespace  = aws_appautoscaling_target.worker.service_namespace
-  resource_id        = aws_appautoscaling_target.worker.resource_id
-  scalable_dimension = aws_appautoscaling_target.worker.scalable_dimension
+  service_namespace  = aws_appautoscaling_target.worker[0].service_namespace
+  resource_id        = aws_appautoscaling_target.worker[0].resource_id
+  scalable_dimension = aws_appautoscaling_target.worker[0].scalable_dimension
 
   target_tracking_scaling_policy_configuration {
     target_value       = var.backlog_target
+    disable_scale_in   = false
     scale_out_cooldown = 60  # wait 60 s after adding workers before adding more
     scale_in_cooldown  = 120 # remove workers more slowly than adding them
 
@@ -351,7 +373,7 @@ resource "aws_appautoscaling_policy" "backlog_per_worker" {
             }
             dimensions {
               name  = "ServiceName"
-              value = aws_ecs_service.worker.name
+              value = aws_ecs_service.worker[0].name
             }
           }
         }

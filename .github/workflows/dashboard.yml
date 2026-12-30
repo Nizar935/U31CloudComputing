@@ -1,0 +1,49 @@
+name: Dashboard container
+
+on:
+  push:
+    paths:
+      - 'results-api/**'
+      - '.github/workflows/dashboard.yml'
+  pull_request:
+    paths:
+      - 'results-api/**'
+      - '.github/workflows/dashboard.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test the dashboard image
+        run: docker build -t ug31-dashboard:ci ./results-api
+
+      - name: Check a stored prediction through the dashboard
+        run: |
+          docker run -d --name dashboard -p 127.0.0.1:8081:8081 -p 127.0.0.1:8000:8000 \
+            -e RESULTS_BACKEND=local ug31-dashboard:ci
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:8081/health
+
+          # DynamoDB Local must be reachable on the dashboard's loopback address.
+          docker run -d --name database --network container:dashboard amazon/dynamodb-local:latest
+          curl -sS --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/ -o /dev/null
+          dashboard_cli() {
+            docker run --rm --network container:dashboard -e RESULTS_BACKEND=local ug31-dashboard:ci "$@"
+          }
+          dashboard_cli init-local
+          dashboard_cli save container-check record-1 test-model Generic
+          curl -fsS 'http://127.0.0.1:8081/?run=container-check' -o predictions.html
+          grep -Fq 'record-1' predictions.html
+          grep -Fq 'Generic' predictions.html
+          curl -fsS http://127.0.0.1:8081/dashboard.css -o dashboard.css
+          test -s dashboard.css
+
+      - name: Show container logs on failure
+        if: failure()
+        run: |
+          docker logs dashboard
+          docker logs database

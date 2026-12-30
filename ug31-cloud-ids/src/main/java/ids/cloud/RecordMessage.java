@@ -21,7 +21,7 @@ import java.util.Map;
  * {@code features} uses the raw UNSW-NB15 column names and raw text values, which is what
  * {@code IdsModel.predict} expects. The dataset labels are never sent (the Lambda rejects them).
  */
-public record RecordMessage(String runId, String recordId, Map<String, String> features) {
+public record RecordMessage(String runId, String recordId, Map<String, String> features, String modelVersion) {
 
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -46,7 +46,11 @@ public record RecordMessage(String runId, String recordId, Map<String, String> f
             Map.Entry<String, JsonNode> e = it.next();
             features.put(e.getKey().replace(" ", "").trim(), e.getValue().isNull() ? "" : e.getValue().asText());
         }
-        return new RecordMessage(runId, recordId, features);
+        String version = root.has("modelVersion") ? root.path("modelVersion").asText("") : null;
+        if (version != null && !version.equals("all-features") && !version.equals("selected-features")) {
+            throw new IllegalArgumentException("Unknown model version");
+        }
+        return new RecordMessage(runId, recordId, features, version);
     }
 
     /** Builds a message body in the same shape (used by SendRecords to bypass the API when testing). */
