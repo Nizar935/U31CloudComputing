@@ -11,7 +11,7 @@ mock_provider "aws" {
 run "idle" {
   command = plan
   assert {
-    condition     = length(aws_iam_role_policy.metrics) == 0
+    condition     = length(aws_ecs_service.fitness) == 0 && length(aws_iam_role.fitness) == 0 && length(aws_iam_role_policy.metrics) == 0
     error_message = "No dashboard metric access outside a session."
   }
   assert {
@@ -52,7 +52,7 @@ run "session" {
     error_message = "Starting a dashboard alone must keep browser sign-in disabled."
   }
   assert {
-    condition     = length(aws_apigatewayv2_route.replay) == 0 && length(aws_iam_role_policy.replay) == 0 && length(aws_s3_object.replay) == 0 && length(local.sender) == 0
+    condition     = length(aws_apigatewayv2_route.replay) == 0 && length(aws_iam_role_policy.replay) == 0 && length(local.sender) == 0
     error_message = "Replay needs an explicit browser session. Do not upload data or grant sending permissions by default."
   }
   assert {
@@ -171,4 +171,25 @@ run "reject_invalid_scale" {
     max_workers  = 2
   }
   expect_failures = [aws_appautoscaling_target.worker]
+}
+
+run "fitness_workers_only" {
+  command = plan
+  variables {
+    goaga_enabled = true
+    goaga_workers = 4
+    image_tag     = "merged-test"
+  }
+  assert {
+    condition     = aws_ecs_service.fitness[0].desired_count == 4 && length(aws_ecs_service.worker) == 0 && length(aws_lb.dashboard) == 0 && length(aws_iam_role.fitness) == 1 && length(local.sender) == 0
+    error_message = "A feature search should run independently from live detection."
+  }
+}
+
+run "reject_fractional_fitness_workers" {
+  command = plan
+  variables {
+    goaga_workers = 1.5
+  }
+  expect_failures = [var.goaga_workers]
 }

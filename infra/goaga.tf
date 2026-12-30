@@ -1,18 +1,4 @@
-# Parallel GOA-GA (Member 2): fitness workers on ECS Fargate.
-#
-# OFF by default: nothing here is created unless goaga_enabled = true, so normal deploys are unchanged.
-#
-#   terraform apply -var goaga_enabled=true -var goaga_workers=4     # start 4 fitness workers
-#   terraform apply -var goaga_enabled=true -var goaga_workers=0     # stop them, keep the queues
-#   terraform apply                                                  # remove everything in this file
-#
-# How it works: ids.Main with fitness=cloud runs GOA-GA (on your laptop) and puts one job per feature subset on the
-# fitness-jobs queue. The fitness workers each take a job, train a random forest on that subset, and put the score
-# on the fitness-results queue. See PARALLEL-GOAGA.md.
-#
-# Kept in its own file and only uses names that every version of main.tf has (cluster, worker image, subnets,
-# security group), so it works with either version of the infrastructure.
-
+# The training experiment uses its own queues and a fixed number of workers.
 variable "goaga_enabled" {
   description = "Create the parallel GOA-GA queues and fitness worker service."
   type        = bool
@@ -20,11 +6,11 @@ variable "goaga_enabled" {
 }
 
 variable "goaga_workers" {
-  description = "Number of fitness worker containers (try 1, 2, 4, 8)."
+  description = "Number of fitness worker containers (try 1, 2, 4, 7)."
   type        = number
   default     = 0
   validation {
-    condition     = var.goaga_workers >= 0 && var.goaga_workers <= 10
+    condition     = var.goaga_workers >= 0 && var.goaga_workers <= 10 && floor(var.goaga_workers) == var.goaga_workers
     error_message = "Use 0 to 10 fitness workers."
   }
 }
@@ -41,20 +27,47 @@ variable "goaga_memory" {
   default     = 4096
 }
 
-variable "goaga_role_name" {
-  description = "Existing IAM role for the fitness workers. LabRole in AWS Academy Learner Lab."
-  type        = string
-  default     = "LabRole"
-}
-
 locals {
-  goaga        = var.goaga_enabled ? 1 : 0
-  goaga_bucket = "${var.project}-models-${local.account_id}" # same bucket as the models
+  goaga = var.goaga_enabled ? 1 : 0
 }
 
-data "aws_iam_role" "goaga" {
+resource "aws_iam_role" "fitness" {
   count = local.goaga
-  name  = var.goaga_role_name
+  name  = "${var.project}-fitness"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "ecs-tasks.amazonaws.com" }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "fitness" {
+  count = local.goaga
+  name  = "${var.project}-fitness"
+  role  = aws_iam_role.fitness[0].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["sqs:ReceiveMessage", "sqs:DeleteMessage"]
+        Resource = aws_sqs_queue.fitness_jobs[0].arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = aws_sqs_queue.fitness_results[0].arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.models.arn}/goaga/*/data.bin.gz"
+      }
+    ]
+  })
 }
 
 # Jobs that fail 3 times are moved here instead of being retried forever.
@@ -98,8 +111,8 @@ resource "aws_ecs_task_definition" "fitness" {
   network_mode             = "awsvpc"
   cpu                      = var.goaga_cpu
   memory                   = var.goaga_memory
-  execution_role_arn       = data.aws_iam_role.goaga[0].arn
-  task_role_arn            = data.aws_iam_role.goaga[0].arn
+  execution_role_arn       = aws_iam_role.service["execution"].arn
+  task_role_arn            = aws_iam_role.fitness[0].arn
 
   container_definitions = jsonencode([{
     name       = "fitness"
@@ -110,7 +123,7 @@ resource "aws_ecs_task_definition" "fitness" {
     environment = [
       { name = "JOBS_QUEUE_URL", value = aws_sqs_queue.fitness_jobs[0].url },
       { name = "RESULTS_QUEUE_URL", value = aws_sqs_queue.fitness_results[0].url },
-      { name = "DATA_BUCKET", value = local.goaga_bucket },
+      { name = "DATA_BUCKET", value = aws_s3_bucket.models.id },
       { name = "AWS_REGION", value = var.region },
     ]
     logConfiguration = {
@@ -132,6 +145,13 @@ resource "aws_ecs_service" "fitness" {
   task_definition = aws_ecs_task_definition.fitness[0].arn
   desired_count   = var.goaga_workers # fixed on purpose: no autoscaling, so each run has exactly N workers
   launch_type     = "FARGATE"
+  depends_on      = [aws_iam_role_policy.fitness, aws_iam_role_policy.service]
+  lifecycle {
+    precondition {
+      condition     = var.image_tag != "latest"
+      error_message = "Select a versioned image that contains ids.cloud.FitnessWorker."
+    }
+  }
 
   network_configuration {
     subnets          = data.aws_subnets.default.ids

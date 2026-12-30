@@ -36,7 +36,7 @@ locals {
         Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = concat(["${aws_cloudwatch_log_group.worker.arn}:*"], [
           for group in aws_cloudwatch_log_group.dashboard : "${group.arn}:*"
-        ])
+        ], [for group in aws_cloudwatch_log_group.fitness : "${group.arn}:*"])
       }
     ]
     worker = [

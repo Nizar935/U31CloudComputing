@@ -29,7 +29,7 @@ class ReplayScoresTest {
 
     @Test void rejectsChangedDataUnknownClassesAndIncompletePairs(@TempDir Path directory) throws Exception {
         Path copy = Files.writeString(directory.resolve("changed.csv"), "Normal,0\n");
-        assertThrows(IOException.class, () -> ReplayScores.load(copy));
+        assertThrows(IOException.class, () -> ReplayScores.load(copy, copy));
         assertThrows(IllegalArgumentException.class, () -> scores.compare(new ReplayScores.Pair(
                 new String[]{"Normal"}, new String[]{"Unknown"})));
         assertThrows(IllegalArgumentException.class, () -> scores.compare(new ReplayScores.Pair(

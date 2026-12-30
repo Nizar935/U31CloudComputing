@@ -62,8 +62,10 @@ public final class ReplayServer {
         String endpoint = System.getenv("RECORDS_ENDPOINT");
         Instant deadline = Instant.parse(System.getenv("REPLAY_EXPIRES"));
         Path file = Files.createTempDirectory("replay").resolve("heldout-42.csv");
+        Path answers = file.resolveSibling("labels.csv");
         try (var s3 = S3Client.create()) {
-            s3.getObject(r -> r.bucket(bucket).key("replay/heldout-42.csv"), file);
+            s3.getObject(r -> r.bucket(bucket).key("datasets/seed42-v1/inputs/heldout-42.csv"), file);
+            s3.getObject(r -> r.bucket(bucket).key("datasets/seed42-v1/scoring/labels.csv"), answers);
         }
         var credentials = DefaultCredentialsProvider.builder().build();
         var results = DynamoDbClient.create();
@@ -80,7 +82,7 @@ public final class ReplayServer {
         }, (run, count) -> awaitResults(results, table, run, count, deadline), pool, deadline);
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 8082), 0);
         server.createContext("/replay", replay::handle);
-        server.createContext("/scores", ReplayScores.load(file)::handle);
+        server.createContext("/scores", ReplayScores.load(file, answers)::handle);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop(0);
             pool.shutdownNow();
@@ -95,7 +97,7 @@ public final class ReplayServer {
     // SQS acceptance can be well ahead of prediction storage under load.
     private static void awaitResults(DynamoDbClient db, String table, String run, int count, Instant deadline)
             throws IOException, InterruptedException {
-        long delay = 1000;
+        long delay = count > 10_000 ? 10000 : 1000;
         while (Instant.now().isBefore(deadline)) {
             int stored = 0;
             for (var page : db.queryPaginator(q -> q.tableName(table).keyConditionExpression("runId = :run")
@@ -121,7 +123,7 @@ public final class ReplayServer {
 
         String batch = "h42-" + UUID.randomUUID().toString().substring(0, 12);
         // Keep the requested size and rate available after the sender session ends.
-        String suffix = versions.size() == 2 ? batch + "-n" + request.count() + "-r" + request.rate() : batch;
+        String suffix = versions.size() == 2 ? batch + "-n" + request.count() + "-r" + request.rate() : batch + "-single-n" + request.count();
         var runs = versions.stream().map(v -> new Run(v + "-" + suffix, v, 0)).toList();
         state = new State(UUID.randomUUID().toString(), "sending", request.count(), request.rate(), runs);
         executor.execute(() -> send(request, runs));

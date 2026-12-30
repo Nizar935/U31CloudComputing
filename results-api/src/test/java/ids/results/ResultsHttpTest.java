@@ -15,9 +15,18 @@ class ResultsHttpTest {
         var pair = ReplayComparison.parse(batch + "-n10000-r100", null);
         assertEquals(10000, pair.count());
         assertEquals(100, pair.rate());
-        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10001-r100", null));
+        assertEquals(128089, ReplayComparison.parse(batch + "-n128089-r100", null).count());
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n128090-r100", null));
         assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10000-r101", null));
         assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse("12345678-abc-n10000-r100", null));
+    }
+
+    @Test void presetsAndRecordNavigation() {
+        assertEquals(128089, Dashboard.singleRunSize("selected-features-h42-12345678-abc-single-n128089"));
+        assertEquals(0, Dashboard.singleRunSize("all-features-h42-12345678-abc-n20-r10"));
+        assertTrue(ReplayPanel.form("key", "setup=load").contains("value=\"100\""));
+        assertTrue(ReplayPanel.form("key", "setup=compare").contains("value=\"50\""));
+        assertTrue(ReplayPanel.form("key").contains("value=\"200\""));
     }
 
     @Test void liveProgressDoesNotShowAnOutdatedCountOrHideIncompleteDelivery() {

@@ -1,67 +1,77 @@
-# Manual worker rollout. Configure a GitHub OIDC role for the project before use.
-name: Deploy
+name: UG31 session
 
 on:
   workflow_dispatch:
+    inputs:
+      action:
+        description: London dashboard
+        type: choice
+        options: [Check, Start, Status, Stop]
+        required: true
+        default: Check
 
 permissions:
   contents: read
   id-token: write
 
-env:
-  AWS_REGION: eu-west-2
-  ECR_REPOSITORY: ug31-worker
-  ECS_CLUSTER: ug31-cluster
-  ECS_SERVICE: ug31-worker
+concurrency:
+  group: ug31-london
+  cancel-in-progress: false
 
 jobs:
-  deploy:
-    if: ${{ vars.AWS_DEPLOY_ROLE_ARN != '' }}
+  session:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ug31-cloud-ids
+    timeout-minutes: 35
+    environment: ug31-london
     steps:
+      - name: Check deployment settings
+        env:
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: test -n "$DEPLOY_ROLE" || { echo 'Configure the London deployment role first.'; exit 1; }
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           lfs: false
-
-      - uses: actions/setup-java@v4
+      - uses: hashicorp/setup-terraform@v3
         with:
-          distribution: temurin
-          java-version: "17"
-          cache: maven
-          cache-dependency-path: ug31-cloud-ids/pom.xml
-
-      - name: Unit tests (never deploy broken code)
-        run: mvn -B test
-
-      - name: Log in to AWS
-        uses: aws-actions/configure-aws-credentials@v4
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      - name: Check the worker service is active
-        run: |
-          STATUS=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].status' --output text)
-          test "$STATUS" = ACTIVE || { echo "Start the worker service with Terraform first."; exit 1; }
-
-      - name: Log in to ECR
-        id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build and push the image
+          role-session-name: ug31-${{ github.run_id }}
+          aws-region: eu-west-2
+      - name: Run the shared Terraform controls
+        shell: pwsh
         env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          SESSION_ACTION: ${{ inputs.action }}
         run: |
-          IMAGE=$REGISTRY/$ECR_REPOSITORY
-          docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
-          docker push $IMAGE:${{ github.sha }}
-          docker push $IMAGE:latest
-
-      - name: Roll out the new image
-        run: |
-          aws ecs update-service --cluster $ECS_CLUSTER --service $ECS_SERVICE --force-new-deployment > /dev/null
-          aws ecs wait services-stable --cluster $ECS_CLUSTER --services $ECS_SERVICE
-          echo "Deployed ${{ github.sha }}"
+          $ErrorActionPreference = 'Stop'
+          $parameter = '/ug31/dashboard/access'
+          $options = @{ProjectProfile=''; NoBrowser=$true; ApprovePlan=$true}
+          $session = $null
+          ./Team.ps1 $env:SESSION_ACTION @options | ForEach-Object {
+              if ($_.PSObject.Properties['Login']) { $session = $_ }
+              else { Write-Host $_ }
+          }
+          if ($env:SESSION_ACTION -eq 'Start') {
+              if (!$session) { throw 'Check the session status before retrying.' }
+              try {
+                  $code = ConvertFrom-SecureString $session.Code -AsPlainText
+                  Write-Host "::add-mask::$code"
+                  aws ssm put-parameter --name $parameter --type SecureString --value $code --overwrite | Out-Null
+                  if ($LASTEXITCODE) { throw 'Could not store the session code.' }
+                  "Open [the dashboard]($($session.Login)). The temporary login code is in Parameter Store under $parameter. Run Stop after the demo." >> $env:GITHUB_STEP_SUMMARY
+              } catch {
+                  ./Team.ps1 Stop @options
+                  throw
+              }
+          } elseif ($env:SESSION_ACTION -eq 'Stop') {
+              $found = aws ssm get-parameters --names $parameter --query 'Parameters[].Name' --output text
+              if ($LASTEXITCODE) { throw 'Check Parameter Store after shutdown.' }
+              if ($found -eq $parameter) {
+                  aws ssm delete-parameter --name $parameter
+                  if ($LASTEXITCODE) { throw 'Remove the expired login parameter.' }
+              }
+          }

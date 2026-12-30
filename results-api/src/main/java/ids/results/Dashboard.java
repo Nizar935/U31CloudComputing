@@ -98,13 +98,14 @@ final class Dashboard {
                 String body = "<nav class=\"actions compare-nav\">" + back + controls + "</nav>"
                         + lookup(run, record) + found.map(Dashboard::recordDetails).orElse(
                         "<p class=\"panel empty\">No stored prediction for this record ID in this replay.</p>");
-                if (pair != null && record.matches("heldout-42\\.csv:[1-9][0-9]{0,4}")) {
+                int total = pair == null ? singleRunSize(run) : pair.count();
+                if (total > 0 && record.matches("heldout-42\\.csv:[1-9][0-9]{0,5}")) {
                     int n = Integer.parseInt(record.substring(record.indexOf(':') + 1));
-                    if (n <= pair.count()) {
+                    if (n <= total) {
                         body += "<nav class=\"pages\" aria-label=\"Test sample order\">"
                                 + (n > 1 ? link(recordUrl(filterUrl(latest, status) + position, "heldout-42.csv:" + (n - 1)), "← Previous record") : "")
-                                + "Row " + n + " of " + pair.count()
-                                + (n < pair.count() ? link(recordUrl(filterUrl(latest, status) + position, "heldout-42.csv:" + (n + 1)), "Next record →") : "")
+                                + "Row " + n + " of " + total
+                                + (n < total ? link(recordUrl(filterUrl(latest, status) + position, "heldout-42.csv:" + (n + 1)), "Next record →") : "")
                                 + "</nav>";
                     }
                 }
@@ -122,6 +123,12 @@ final class Dashboard {
             System.err.println("Dashboard lookup failed: " + e.getClass().getSimpleName());
             page(exchange, 503, false, lookup("", "") + notice("Couldn’t read the results store.", retry));
         }
+    }
+
+    static int singleRunSize(String run) {
+        if (!run.matches("(?:all|selected)-features-h42-[0-9a-f]{8}-[0-9a-f]{3}-single-n[1-9][0-9]{0,5}")) return 0;
+        int count = Integer.parseInt(run.substring(run.lastIndexOf("-n") + 2));
+        return count <= 128_089 ? count : 0;
     }
 
     private static String savedPairs(PredictionStore.SavedPairs page, boolean continued) {
@@ -302,7 +309,7 @@ final class Dashboard {
     static void page(HttpExchange exchange, int status, boolean live, String content) throws IOException {
         String action = "<nav class=\"actions main-nav\" aria-label=\"Dashboard\">" + link("/", "All replays")
                 + link("/?pairs=1", "Saved comparisons")
-                + (ReplayPanel.enabled() ? "<a class=\"button start-replay\" href=\"/replay\">Replay controls</a>" : "") + "</nav>";
+                + (ReplayPanel.enabled() ? "<a class=\"button start-replay\" href=\"/replay\">Start / view replay</a>" : "") + "</nav>";
         String html = """
                 <!doctype html>
                 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

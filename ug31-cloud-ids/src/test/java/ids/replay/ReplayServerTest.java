@@ -34,13 +34,29 @@ class ReplayServerTest {
         } finally { pool.shutdownNow(); }
     }
 
+    @Test void fullSplitNeedsEnoughTimeForBothModels() throws Exception {
+        var pool = Executors.newSingleThreadExecutor();
+        var stored = new ArrayList<Integer>();
+        try {
+            var server = new ReplayServer((req, run, progress) -> progress.accept(req.count()),
+                    (run, count) -> stored.add(count), pool, Instant.now().plusSeconds(7200));
+            String token = server.state().token();
+            assertEquals(422, server.start(new ReplayServer.Request(token, "both", 128089, 20)));
+            assertEquals(202, server.start(new ReplayServer.Request(token, "both", 128089, 50)));
+            pool.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            assertEquals("complete", server.state().phase());
+            assertEquals(List.of(128089, 128089), stored);
+            assertTrue(server.state().runs().stream().allMatch(run -> run.id().endsWith("-n128089-r50")));
+        } finally { pool.shutdownNow(); }
+    }
+
     @Test void limitsAndShortReadsDoNotReportSuccess() throws Exception {
         var pool = Executors.newSingleThreadExecutor();
         try {
             var server = new ReplayServer((req, run, progress) -> progress.accept(1), (run, count) -> fail(),
                     pool, Instant.now().plusSeconds(60));
             String key = server.state().token();
-            assertEquals(400, server.start(new ReplayServer.Request(key, "both", 10001, 10)));
+            assertEquals(400, server.start(new ReplayServer.Request(key, "both", 128090, 10)));
             assertEquals(400, server.start(new ReplayServer.Request(key, "both", 5, 101)));
             assertEquals(422, server.start(new ReplayServer.Request(key, "both", 40, 1)));
             assertThrows(IllegalArgumentException.class, () -> server.start(new ReplayServer.Request(key, "unknown", 2, 1)));

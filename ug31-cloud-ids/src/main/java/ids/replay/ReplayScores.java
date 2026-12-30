@@ -2,7 +2,7 @@ package ids.replay;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
-import ids.data.UnswLoader;
+import ids.data.HeldOutReplay;
 import ids.eval.Metrics;
 
 import java.io.IOException;
@@ -16,8 +16,9 @@ import java.util.List;
 /** The dashboard submits stored predictions on loopback. No ground truth goes through the queue. */
 final class ReplayScores {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final String SHA256 = "86790359f8f51989f6cbe30a6231e20a162c67268ccc3ef80bcae35163f8a358";
-    private static final int MAX_BODY = 512 * 1024;
+    private static final String INPUT_HASH = "003a50e3782c06667c30d40f5e5b5d32cfd0d92cffe118ea404a050447adb716";
+    private static final String ANSWER_HASH = "cdfc8e3f7a38f6f8a589ad585310e798f75d027de1b1c9ec03686633197ace24";
+    private static final int MAX_BODY = 5 * 1024 * 1024;
     private static final List<String> CLASSES = List.of("Normal", "Generic", "Exploits", "Fuzzers", "DoS",
             "Reconnaissance", "Analysis", "Backdoor", "Shellcode", "Worms");
     private final List<String> labels;
@@ -28,11 +29,30 @@ final class ReplayScores {
 
     ReplayScores(List<String> labels) { this.labels = List.copyOf(labels); }
 
-    static ReplayScores load(Path file) throws Exception {
-        var digest = MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file));
-        if (!SHA256.equals(HexFormat.of().formatHex(digest))) throw new IOException("Unexpected seed-42 replay file");
-        return new ReplayScores(Files.readAllLines(file).stream()
-                .map(line -> UnswLoader.cleanLabel(line.split(",", -1)[47], false)).toList());
+    private static void verify(Path file, String hash) throws Exception {
+        var digest = MessageDigest.getInstance("SHA-256");
+        try (var stream = Files.newInputStream(file)) {
+            byte[] buffer = new byte[65536];
+            for (int n; (n = stream.read(buffer)) != -1; ) digest.update(buffer, 0, n);
+        }
+        if (!hash.equals(HexFormat.of().formatHex(digest.digest()))) throw new IOException("Unexpected seed-42 file");
+    }
+
+    static ReplayScores load(Path traffic, Path answers) throws Exception {
+        verify(traffic, INPUT_HASH);
+        verify(answers, ANSWER_HASH);
+        var labels = new java.util.ArrayList<String>(HeldOutReplay.LIMIT);
+        try (var reader = Files.newBufferedReader(answers)) {
+            for (String line; (line = reader.readLine()) != null; ) {
+                String prefix = "heldout-42.csv:" + (labels.size() + 1) + ",";
+                if (!line.startsWith(prefix)) throw new IOException("Unexpected record order");
+                int index = CLASSES.indexOf(line.substring(prefix.length()));
+                if (index < 0) throw new IOException("Unexpected class");
+                labels.add(CLASSES.get(index));
+            }
+        }
+        if (labels.size() != HeldOutReplay.LIMIT) throw new IOException("Incomplete scoring data");
+        return new ReplayScores(labels);
     }
 
     Report compare(Pair pair) {

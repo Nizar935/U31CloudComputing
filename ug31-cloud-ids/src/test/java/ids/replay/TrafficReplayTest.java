@@ -20,6 +20,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class TrafficReplayTest {
     @TempDir Path directory;
 
+    @Test void dashboardRejectsTrafficWithAnswersAttached() throws Exception {
+        Path input = directory.resolve("heldout-42.csv");
+        Files.writeString(input, "1,".repeat(47) + "Generic,1\n");
+        assertThrows(IllegalArgumentException.class, () -> TrafficReplay.replay(
+                new String[]{input.toString(), "label-check", "1", "20", "http://127.0.0.1/records"},
+                (uri, body) -> fail("Labelled input reached the request builder"),
+                "all-features", n -> fail("Unexpected receipt")));
+    }
+
     @Test void countsOutOfOrderReceiptsOnceAndLimitsOutstandingRequests() throws Exception {
         exercise(202);
     }
@@ -30,7 +39,7 @@ class TrafficReplayTest {
 
     private void exercise(int status) throws Exception {
         Path input = directory.resolve("heldout-42.csv");
-        Files.write(input, Collections.nCopies(60, "1,".repeat(47) + "Generic,1"));
+        Files.write(input, Collections.nCopies(60, "1,".repeat(46) + "1"));
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var pool = Executors.newFixedThreadPool(15);
         var active = new AtomicInteger();
@@ -80,7 +89,7 @@ class TrafficReplayTest {
 
     @Test void retriesTemporaryFailuresWithTheSameIdsAndStopsAfterThreeAttempts() throws Exception {
         Path input = directory.resolve("heldout-42.csv");
-        Files.writeString(input, "1,".repeat(47) + "Generic,1\n");
+        Files.writeString(input, "1,".repeat(46) + "1\n");
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var bodies = new java.util.concurrent.CopyOnWriteArrayList<String>();
         server.createContext("/records", exchange -> {

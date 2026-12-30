@@ -13,7 +13,7 @@ import java.util.*;
 /** Recreate the recorded seed-42 test indices without fitting either model. */
 public final class HeldOutReplay {
     private record Row(String source, String raw, int label) {}
-    public static final int LIMIT = 10_000;
+    public static final int LIMIT = 128_089;
 
     public static void main(String[] args) throws IOException {
         if (args.length != 3) throw new IllegalArgumentException("Expected data folder, model project and output folder");
@@ -31,7 +31,7 @@ public final class HeldOutReplay {
         var sample = sampledRows(files, classes, run);
         int[] labels = sample.stream().mapToInt(Row::label).toArray();
         var split = Splitter.stratified(labels, classes.size(), 0.25, 42);
-        if (sample.size() != run.required("records").asInt() || split.second().length != run.required("test").asInt()
+        if (split.second().length != LIMIT || sample.size() != run.required("records").asInt() || split.second().length != run.required("test").asInt()
                 || split.first().length != run.required("fit").asInt() + run.required("validation").asInt()) {
             throw new IOException("Split differs from seed42.json");
         }
@@ -45,17 +45,28 @@ public final class HeldOutReplay {
         var all = verify(project.resolve("models/ids-model-all.bin"), run.required("testAllFeatures"), test, columns, classes);
         var selected = verify(project.resolve("models/ids-model.bin"), run.required("testSelectedFeatures"), test, columns, classes);
         Files.createDirectories(out);
-        var traffic = new StringBuilder();
-        var evidence = new StringBuilder("recordId,source,actual,allFeatures,selectedFeatures\n");
-        for (int i = 0; i < LIMIT; i++) {
-            Row row = test.get(i);
-            traffic.append(row.raw()).append('\n');
-            evidence.append("heldout-42.csv:").append(i + 1).append(',').append(row.source()).append(',')
-                    .append(classes.get(row.label())).append(',').append(classes.get(all[i])).append(',')
-                    .append(classes.get(selected[i])).append('\n');
+        try (var traffic = Files.newBufferedWriter(out.resolve("heldout-42.csv"));
+             var answers = Files.newBufferedWriter(out.resolve("labels.csv"));
+             var evidence = Files.newBufferedWriter(out.resolve("heldout-reference.csv"))) {
+            evidence.write("recordId,source,actual,allFeatures,selectedFeatures\n");
+            for (int i = 0; i < test.size(); i++) {
+                Row row = test.get(i);
+                String id = "heldout-42.csv:" + (i + 1);
+                String actual = classes.get(row.label());
+                traffic.write(features(row.raw()) + "\n");
+                answers.write(id + "," + actual + "\n");
+                evidence.write(id + "," + row.source() + "," + actual + "," + classes.get(all[i])
+                        + "," + classes.get(selected[i]) + "\n");
+            }
         }
-        Files.writeString(out.resolve("heldout-reference.csv"), evidence);
-        Files.writeString(out.resolve("heldout-42.csv"), traffic);
+    }
+
+    static String features(String row) throws IOException {
+        int end = row.lastIndexOf(',', row.lastIndexOf(',') - 1);
+        if (end < 0 || row.chars().filter(c -> c == ',').count() != 48) {
+            throw new IOException("Expected 47 input fields and two labels");
+        }
+        return row.substring(0, end);
     }
 
     private static List<Row> sampledRows(List<Path> files, List<String> classes, JsonNode run) throws IOException {

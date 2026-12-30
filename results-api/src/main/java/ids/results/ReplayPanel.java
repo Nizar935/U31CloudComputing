@@ -99,6 +99,15 @@ final class ReplayPanel {
                 .append("<p>Target rate ").append(state.rate()).append(" records/s per run. ")
                 .append("The next run waits for all predictions from the current run.</p>");
             for (var run : state.runs()) {
+                if (state.count() > 10_000) {
+                    boolean stored = "complete".equals(state.phase()) ||
+                            (busy && state.runs().size() == 2 && run == state.runs().get(0) && state.runs().get(1).accepted() > 0);
+                    html.append("<article class=\"replay-run\"><strong>").append(escape(run.version()))
+                        .append("</strong><span>").append(run.accepted()).append(" / ").append(state.count())
+                        .append(" accepted</span><span>").append(stored ? "All stored" : "Storage pending verification")
+                        .append("</span>").append(Dashboard.link("/?run=" + run.id(), "View predictions →")).append("</article>");
+                    continue;
+                }
                 var report = ReplayReport.read(store, run.id(), "heldout-42.csv", state.count());
                 html.append("<article class=\"replay-run\"><div><strong>")
                     .append("all-features".equals(run.version()) ? "All features" : "GOA-GA selected features")
@@ -109,12 +118,12 @@ final class ReplayPanel {
                     .append("<a class=\"button\" href=\"/?run=").append(escape(run.id()))
                     .append(report.complete() ? "" : "&amp;live=1").append("\">View predictions →</a></article>");
             }
-            if (state.runs().size() == 2) {
+            if (state.runs().size() == 2 && !busy) {
                 html.append(ReplayComparison.control(state.runs().get(0).id(), store, false));
             }
             html.append("</section>");
         }
-        if (!busy) html.append(form(state.token()));
+        if (!busy) html.append(form(state.token(), exchange.getRequestURI().getRawQuery()));
         Dashboard.page(exchange, 200, busy, html.toString());
     }
 
@@ -140,22 +149,31 @@ final class ReplayPanel {
         return "<section class=\"panel replay-panel\"><p>" + text + "</p><a href=\"/replay\">Check replay status</a></section>";
     }
 
-    static String form(String token) {
+    static String form(String token) { return form(token, null); }
+
+    static String form(String token, String preset) {
+        int count = "setup=compare".equals(preset) || "setup=load".equals(preset) ? 10000 : 200;
+        int rate = "setup=load".equals(preset) ? 100 : count == 10000 ? 50 : 20;
         return """
                 <section class="panel replay-panel">
                 <div class="label">UNSW-NB15 · Held-out test data · Seed 42</div><h2>Start a traffic replay</h2>
-                <p>Choose both models to compare the same records. Try 10 rows for a quick check or 10,000 at 50/s for CPU and cost.</p>
+                <p>Choose a starting point, then adjust the settings. Both models receive the same rows in the same order.</p>
+                <nav class="actions" aria-label="Replay presets">
+                <a class="button" href="/replay?setup=demo">Quick demo · 200 at 20/s</a>
+                <a class="button" href="/replay?setup=compare">Compare · 10,000 at 50/s</a>
+                <a class="button" href="/replay?setup=load">Load test · 10,000 at 100/s</a></nav>
                 <form method="post" action="/replay" class="replay-controls">
                 <input type="hidden" name="token" value="%s">
                 <label>Detection model<select name="model">
                 <option value="selected-features">GOA-GA selected features</option>
                 <option value="all-features">All features</option>
-                <option value="both">Both models, one after the other</option></select></label>
-                <label>Records per run<input type="number" name="count" min="1" max="10000" value="10" required></label>
-                <label>Records per second<input type="number" name="rate" min="1" max="100" value="2" required></label>
+                <option value="both" selected>Both models, one after the other</option></select></label>
+                <label>Records per run<input type="number" name="count" min="1" max="128089" value="%d" required></label>
+                <label>Target records per second<input type="number" name="rate" min="1" max="100" value="%d" required></label>
                 <button type="submit">Start replay</button></form>
-                <p class="replay-note">1–10,000 records · 1–100 records/s requested. Each run starts at the same point in the shuffled test sample.</p>
+                <p class="replay-note">The rate sets how quickly traffic arrives. Compare observed throughput and latency once both runs finish.</p>
+                <p class="replay-note">1–128,089 records per model · 1–100 records/s. For the full split use a long session. Both runs at 50/s take at least 86 minutes.</p>
                 </section>
-                """.formatted(escape(token));
+                """.formatted(escape(token), count, rate);
     }
 }

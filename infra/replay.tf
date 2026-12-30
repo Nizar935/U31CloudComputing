@@ -7,15 +7,18 @@ variable "enable_replay" {
 locals {
   replay_enabled = var.enable_replay && local.browser_count == 1
   other_model    = var.model_version == "selected-features" ? "all-features" : "selected-features"
-  replay_file    = "${path.module}/.terraform/heldout-42.csv"
-  sender = [for sample in aws_s3_object.replay : {
+  replay_keys = [
+    "datasets/seed42-v1/inputs/heldout-42.csv",
+    "datasets/seed42-v1/scoring/labels.csv"
+  ]
+  sender = [for session in range(local.replay_enabled ? 1 : 0) : {
     name       = "replay"
     image      = "${aws_ecr_repository.worker.repository_url}:${var.image_tag}"
     essential  = true
     entryPoint = ["java", "-cp", "/app/app.jar:/app/lib/*", "ids.replay.ReplayServer"]
     environment = [
       { name = "AWS_REGION", value = var.region },
-      { name = "REPLAY_BUCKET", value = sample.bucket },
+      { name = "REPLAY_BUCKET", value = aws_s3_bucket.models.id },
       { name = "RESULTS_TABLE", value = aws_dynamodb_table.results.name },
       { name = "RECORDS_ENDPOINT", value = "${aws_apigatewayv2_api.records.api_endpoint}/records" },
       { name = "REPLAY_EXPIRES", value = var.browser_access.expires_at },
@@ -32,21 +35,6 @@ locals {
   }]
 }
 
-resource "aws_s3_object" "replay" {
-  count       = local.replay_enabled ? 1 : 0
-  bucket      = aws_s3_bucket.models.id
-  key         = "replay/heldout-42.csv"
-  source      = local.replay_file
-  source_hash = try(filesha256(local.replay_file), null)
-  depends_on  = [aws_s3_bucket_public_access_block.models]
-  lifecycle {
-    precondition {
-      condition     = try(filesha256(local.replay_file), "") == "86790359f8f51989f6cbe30a6231e20a162c67268ccc3ef80bcae35163f8a358"
-      error_message = "Run New-DashboardSession.ps1 -EnableReplay to prepare the verified seed-42 test rows."
-    }
-  }
-}
-
 resource "aws_iam_role_policy" "replay" {
   count = local.replay_enabled ? 1 : 0
   name  = "${var.project}-replay"
@@ -57,7 +45,7 @@ resource "aws_iam_role_policy" "replay" {
       {
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = "${aws_s3_bucket.models.arn}/${aws_s3_object.replay[0].key}"
+        Resource = [for key in local.replay_keys : "${aws_s3_bucket.models.arn}/${key}"]
       },
       {
         Effect   = "Allow"

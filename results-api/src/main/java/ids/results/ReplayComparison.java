@@ -10,7 +10,7 @@ import static ids.results.Dashboard.link;
 record ReplayComparison(String batch, int count, int rate) {
     private static final String ALL = "all-features";
     private static final String SELECTED = "selected-features";
-    private static final Pattern BATCH = Pattern.compile("(?:h42-)?[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,4})-r([1-9][0-9]{0,2}))?");
+    private static final Pattern BATCH = Pattern.compile("(?:h42-)?[0-9a-f]{8}-[0-9a-f]{3}(?:-n([1-9][0-9]{0,5})-r([1-9][0-9]{0,2}))?");
 
     static ReplayComparison parse(String batch, String originalCount) {
         var match = BATCH.matcher(batch);
@@ -21,7 +21,7 @@ record ReplayComparison(String batch, int count, int rate) {
         String size = match.group(1) == null ? originalCount : match.group(1);
         int rate = match.group(2) == null ? 0 : Integer.parseInt(match.group(2));
         boolean heldOut = batch.startsWith("h42-");
-        if (size == null || !size.matches("[1-9][0-9]{0,4}") || Integer.parseInt(size) > (heldOut ? 10_000 : 1000)
+        if (size == null || !size.matches("[1-9][0-9]{0,5}") || Integer.parseInt(size) > (heldOut ? 128_089 : 1000)
                 || rate > (heldOut ? 100 : 50)) {
             throw new IllegalArgumentException("Check the original replay size and rate.");
         }
@@ -107,6 +107,7 @@ record ReplayComparison(String batch, int count, int rate) {
         for (int i = 0; i < count; i++) {
             if (baseline[i].equals(selected[i])) continue;
             differences++;
+            if (differences > 100) continue;
             String id = file + ":" + (i + 1);
             rows.append("<tr><th scope=\"row\" class=\"id\">").append(file).append(":<wbr>").append(i + 1);
             if (scores != null) rows.append("<br>Actual · ").append(escape(scores.actual().get(i)));
@@ -159,7 +160,8 @@ record ReplayComparison(String batch, int count, int rate) {
                 <p>Same class on %d of %d records · %d different</p></div><a class="button" href="#top">↑ Back to top</a></div>%s</section>
                 """.formatted(explanation, note, usage, count - differences, count, differences,
                 differences == 0 ? "<p class=\"empty\">Both models gave the same prediction for every record.</p>"
-                        : table("Record ID", rows.toString())) + link("#top", "↑ Back to top");
+                        : (differences > 100 ? "<p>Showing the first 100 differences. Scores include all records.</p>" : "")
+                        + table("Record ID", rows.toString())) + link("#top", "↑ Back to top");
     }
 
     String usagePanel(ReplayReport a, ReplayReport b, Map<Long, WorkerMetrics.Sample> data) {

@@ -64,6 +64,18 @@ jobs:
         with:
           terraform_version: 1.13.5
 
+      - name: Check team commands
+        shell: pwsh
+        run: |
+          foreach ($file in 'Team.ps1', 'infra/New-DashboardSession.ps1') {
+            $errors = $null
+            [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$null, [ref]$errors)
+            if ($errors) { throw ($errors | Out-String) }
+          }
+          if ((Get-Content infra/replay-image.txt -Raw).Trim() -notmatch '^(candidate-[a-f0-9]{64}|[a-f0-9]{40})$') {
+            throw 'Unexpected release tag'
+          }
+
       - name: Check infrastructure without deploying
         working-directory: infra
         run: |

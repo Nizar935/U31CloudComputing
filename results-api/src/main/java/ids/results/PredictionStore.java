@@ -108,7 +108,7 @@ public final class PredictionStore {
     Iterable<Map<String, AttributeValue>> reportRows(String runId) {
         checkKey(runId, 2048, "runId");
         return db.queryPaginator(r -> r.tableName(table).indexName(BY_TIME).keyConditionExpression("runId = :run")
-                .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true).limit(1000)
+                .expressionAttributeValues(Map.of(":run", text(runId))).consistentRead(true)
                 .expressionAttributeNames(Map.of("#flag", "alert", "#worker", "worker"))
                 .projectionExpression("recordId, modelVersion, predictedClass, #flag, queuedAtMillis, storedAtMillis, latencyMs, #worker")).items();
     }

@@ -143,12 +143,16 @@ public final class TrafficReplay {
 
     private static String payload(String runId, String id, String line, String model) {
         String[] cells = line.split(",", -1);
-        if (cells.length != FEATURES.length + 2) {
-            throw new IllegalArgumentException(id + ": expected a headerless 49-column UNSW-NB15 traffic row.");
-        }
-        String label = cells[cells.length - 1].trim();
-        if (!(label.equals("0") || label.equals("1"))) {
-            throw new IllegalArgumentException(id + ": expected a binary label in the final column.");
+        if (model == null) {
+            if (cells.length != FEATURES.length + 2) {
+                throw new IllegalArgumentException(id + ": expected a headerless 49-column UNSW-NB15 traffic row.");
+            }
+            String label = cells[cells.length - 1].trim();
+            if (!(label.equals("0") || label.equals("1"))) {
+                throw new IllegalArgumentException(id + ": expected a binary label in the final column.");
+            }
+        } else if (cells.length != FEATURES.length) {
+            throw new IllegalArgumentException(id + ": expected 47 held-out inputs without labels.");
         }
         // Keep the original field values as text for the worker's training-time preprocessing.
         StringJoiner features = new StringJoiner(",", "{", "}");
