@@ -11,7 +11,7 @@ mock_provider "aws" {
 run "idle" {
   command = plan
   assert {
-    condition     = length(aws_ecs_service.fitness) == 0 && length(aws_iam_role.fitness) == 0 && length(aws_iam_role_policy.metrics) == 0
+    condition     = length(aws_ecs_service.fitness) == 0 && length(aws_iam_role.fitness) == 0 && length(aws_iam_role_policy_attachment.metrics) == 0 && length(aws_iam_role_policy_attachment.dashboard_logs) == 0 && length(aws_iam_role_policy_attachment.replay) == 0
     error_message = "No dashboard metric access outside a session."
   }
   assert {
@@ -35,7 +35,7 @@ run "idle" {
 run "session" {
   command = plan
   assert {
-    condition     = length(aws_iam_role_policy.metrics) == 1
+    condition     = length(aws_iam_role_policy_attachment.metrics) == 1 && length(aws_iam_role_policy_attachment.dashboard_logs) == 1
     error_message = "A running dashboard must be able to read worker metrics."
   }
   override_data {
@@ -52,7 +52,7 @@ run "session" {
     error_message = "Starting a dashboard alone must keep browser sign-in disabled."
   }
   assert {
-    condition     = length(aws_apigatewayv2_route.replay) == 0 && length(aws_iam_role_policy.replay) == 0 && length(local.sender) == 0
+    condition     = length(aws_apigatewayv2_route.replay) == 0 && length(aws_iam_role_policy_attachment.replay) == 0 && length(local.sender) == 0
     error_message = "Replay needs an explicit browser session. Do not upload data or grant sending permissions by default."
   }
   assert {

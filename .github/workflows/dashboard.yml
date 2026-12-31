@@ -1,14 +1,7 @@
 name: Dashboard container
 
 on:
-  push:
-    paths:
-      - 'results-api/**'
-      - '.github/workflows/dashboard.yml'
-  pull_request:
-    paths:
-      - 'results-api/**'
-      - '.github/workflows/dashboard.yml'
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,7 +13,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build and test the dashboard image
-        run: docker build -t ug31-dashboard:ci ./results-api
+        run: |
+          docker build --target build -t dashboard-tests ./results-api
+          docker build -t ug31-dashboard:ci ./results-api
 
       - name: Check a stored prediction through the dashboard
         run: |
@@ -31,6 +26,8 @@ jobs:
           # DynamoDB Local must be reachable on the dashboard's loopback address.
           docker run -d --name database --network container:dashboard amazon/dynamodb-local:latest
           curl -sS --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8000/ -o /dev/null
+          docker run --rm --network container:dashboard -e DYNAMODB_LOCAL_URL=http://127.0.0.1:8000 \
+            dashboard-tests mvn -o -B -ntp test
           dashboard_cli() {
             docker run --rm --network container:dashboard -e RESULTS_BACKEND=local ug31-dashboard:ci "$@"
           }

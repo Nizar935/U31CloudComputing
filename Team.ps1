@@ -30,7 +30,7 @@ try {
     $env:AWS_DEFAULT_REGION='eu-west-2'
     $env:AWS_PAGER=''
     $env:TF_IN_AUTOMATION='true'
-    $env:TF_DATA_DIR=Join-Path (Get-Location) 'infra\.terraform'
+    $env:TF_DATA_DIR=Join-Path (Get-Location) 'infra/.terraform'
     $env:TF_WORKSPACE='default'
     $env:CHECKPOINT_DISABLE='1'
     foreach ($name in $changed) {
@@ -121,7 +121,10 @@ try {
             $q=aws sqs get-queue-attributes --queue-url $url --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible ApproximateNumberOfMessagesDelayed --query Attributes --output json |Out-String|ConvertFrom-Json
             if($LASTEXITCODE -or !$q){throw 'Could not read queue status'}
             $q | Format-List | Out-Host
-            if (@($q.PSObject.Properties | Where-Object Value -ne '0').Count -gt 0){Write-Warning 'Queue is not empty. Wait for the replay to finish and investigate failed records before confirming.'}
+            if (@($q.PSObject.Properties | Where-Object Value -ne '0').Count -gt 0){
+                if ($ApprovePlan) { throw 'Queue is not empty. Check the replay and failed records before stopping.' }
+                Write-Warning 'Queue is not empty. Wait for the replay to finish and investigate failed records before confirming.'
+            }
         }
     }
     if($Action -eq 'Preview'){
@@ -141,7 +144,6 @@ try {
         $actionList=$r.change.actions -join ','
         if ($r.mode -ne 'managed' -or $actionList -eq 'no-op') {continue}
         if ($r.address -eq 'aws_ecs_task_definition.worker' -and $actionList -in 'create,delete','delete,create'){continue}
-        if ($r.address -eq 'aws_iam_role_policy.service["execution"]' -and $actionList -eq 'update'){continue}
         if ($r.address -match 'fitness|build|goaga|^aws_(s3_|sqs_|dynamodb_|ecr_|codebuild_)' -or
             (!$stop -and $actionList -ne 'create') -or ($stop -and $actionList -ne 'delete') -or
             $r.address -notmatch '\['){throw "Unexpected change to $($r.address). Check the shared setup before continuing."}

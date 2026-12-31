@@ -176,7 +176,7 @@ resource "aws_ecs_service" "dashboard" {
   launch_type                       = "FARGATE"
   wait_for_steady_state             = true
   health_check_grace_period_seconds = 60
-  depends_on                        = [aws_iam_role_policy.service, aws_iam_role_policy.replay, aws_iam_role_policy.metrics, aws_lb_listener.dashboard, aws_vpc_security_group_egress_rule.dashboard_lb]
+  depends_on                        = [aws_iam_role_policy.service, aws_iam_role_policy_attachment.replay, aws_iam_role_policy_attachment.metrics, aws_iam_role_policy_attachment.dashboard_logs, aws_lb_listener.dashboard, aws_vpc_security_group_egress_rule.dashboard_lb]
 
   deployment_circuit_breaker {
     enable   = true

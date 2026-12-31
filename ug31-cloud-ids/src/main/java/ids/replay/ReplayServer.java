@@ -115,7 +115,7 @@ public final class ReplayServer {
 
     synchronized int start(Request request) {
         if (request == null || request.count() < 1 || request.count() > HeldOutReplay.LIMIT
-                || request.rate() < 1 || request.rate() > 100) return 400;
+                || request.rate() < 1 || request.rate() > 400) return 400;
         List<String> versions = request.versions();
         if ("sending".equals(state.phase()) || "storing".equals(state.phase()) || !state.token().equals(request.token())) return 409;
         long seconds = (long) Math.ceil((double) request.count() / request.rate()) * versions.size();

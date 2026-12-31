@@ -6,72 +6,26 @@ on:
       action:
         description: London dashboard
         type: choice
-        options: [Check, Start, Status, Stop]
+        options: [Check, Preview, Start, Status, Stop]
         required: true
         default: Check
+      experiment:
+        description: Settings for Preview or Start
+        type: choice
+        options: [Demo, Comparison, Scaling]
+        required: true
+        default: Demo
 
-permissions:
-  contents: read
-  id-token: write
-
-concurrency:
-  group: ug31-london
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  session:
+  london:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    environment: ug31-london
-    steps:
-      - name: Check deployment settings
-        env:
-          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-        run: test -n "$DEPLOY_ROLE" || { echo 'Configure the London deployment role first.'; exit 1; }
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          lfs: false
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.13.5
-          terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
-          role-session-name: ug31-${{ github.run_id }}
-          aws-region: eu-west-2
-      - name: Run the shared Terraform controls
-        shell: pwsh
-        env:
-          SESSION_ACTION: ${{ inputs.action }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $parameter = '/ug31/dashboard/access'
-          $options = @{ProjectProfile=''; NoBrowser=$true; ApprovePlan=$true}
-          $session = $null
-          ./Team.ps1 $env:SESSION_ACTION @options | ForEach-Object {
-              if ($_.PSObject.Properties['Login']) { $session = $_ }
-              else { Write-Host $_ }
-          }
-          if ($env:SESSION_ACTION -eq 'Start') {
-              if (!$session) { throw 'Check the session status before retrying.' }
-              try {
-                  $code = ConvertFrom-SecureString $session.Code -AsPlainText
-                  Write-Host "::add-mask::$code"
-                  aws ssm put-parameter --name $parameter --type SecureString --value $code --overwrite | Out-Null
-                  if ($LASTEXITCODE) { throw 'Could not store the session code.' }
-                  "Open [the dashboard]($($session.Login)). The temporary login code is in Parameter Store under $parameter. Run Stop after the demo." >> $env:GITHUB_STEP_SUMMARY
-              } catch {
-                  ./Team.ps1 Stop @options
-                  throw
-              }
-          } elseif ($env:SESSION_ACTION -eq 'Stop') {
-              $found = aws ssm get-parameters --names $parameter --query 'Parameters[].Name' --output text
-              if ($LASTEXITCODE) { throw 'Check Parameter Store after shutdown.' }
-              if ($found -eq $parameter) {
-                  aws ssm delete-parameter --name $parameter
-                  if ($LASTEXITCODE) { throw 'Remove the expired login parameter.' }
-              }
-          }
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/session.yml
+    with:
+      action: ${{ inputs.action }}
+      experiment: ${{ inputs.experiment }}

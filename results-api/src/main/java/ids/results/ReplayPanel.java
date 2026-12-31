@@ -149,6 +149,8 @@ final class ReplayPanel {
         return "<section class=\"panel replay-panel\"><p>" + text + "</p><a href=\"/replay\">Check replay status</a></section>";
     }
 
+    static final int MAX_RATE = 400;
+
     static String form(String token) { return form(token, null); }
 
     static String form(String token, String preset) {
@@ -169,11 +171,11 @@ final class ReplayPanel {
                 <option value="all-features">All features</option>
                 <option value="both" selected>Both models, one after the other</option></select></label>
                 <label>Records per run<input type="number" name="count" min="1" max="128089" value="%d" required></label>
-                <label>Target records per second<input type="number" name="rate" min="1" max="100" value="%d" required></label>
+                <label>Target records per second<input type="number" name="rate" min="1" max="%d" value="%d" required></label>
                 <button type="submit">Start replay</button></form>
                 <p class="replay-note">The rate sets how quickly traffic arrives. Compare observed throughput and latency once both runs finish.</p>
-                <p class="replay-note">1–128,089 records per model · 1–100 records/s. For the full split use a long session. Both runs at 50/s take at least 86 minutes.</p>
+                <p class="replay-note">1–128,089 records per model · 1–%d records/s. At 400/s, sending both full runs takes at least 10 minutes 41 seconds. Allow extra time for the queue to drain.</p>
                 </section>
-                """.formatted(escape(token), count, rate);
+                """.formatted(escape(token), count, MAX_RATE, rate, MAX_RATE);
     }
 }

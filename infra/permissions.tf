@@ -32,11 +32,9 @@ locals {
         Resource = [aws_ecr_repository.worker.arn, aws_ecr_repository.dashboard.arn]
       },
       {
-        Effect = "Allow"
-        Action = ["logs:CreateLogStream", "logs:PutLogEvents"]
-        Resource = concat(["${aws_cloudwatch_log_group.worker.arn}:*"], [
-          for group in aws_cloudwatch_log_group.dashboard : "${group.arn}:*"
-        ], [for group in aws_cloudwatch_log_group.fitness : "${group.arn}:*"])
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = concat(["${aws_cloudwatch_log_group.worker.arn}:*"], [for group in aws_cloudwatch_log_group.fitness : "${group.arn}:*"])
       }
     ]
     worker = [
@@ -64,11 +62,33 @@ locals {
   }
 }
 
-# Only the running dashboard needs read access to London metric data.
-resource "aws_iam_role_policy" "metrics" {
-  count = local.dashboard_count
-  name  = "${var.project}-worker-metrics"
-  role  = aws_iam_role.service["dashboard"].id
+# The owner defines these once. A session can attach them without editing IAM policies.
+resource "aws_iam_policy" "dashboard_logs" {
+  name = "${var.project}-dashboard-logs"
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = "arn:aws:logs:${var.region}:${local.account_id}:log-group:/ecs/${local.dashboard_name}:*"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "dashboard_logs" {
+  count      = local.dashboard_count
+  role       = aws_iam_role.service["execution"].id
+  policy_arn = aws_iam_policy.dashboard_logs.arn
+}
+
+resource "aws_iam_role_policy_attachment" "metrics" {
+  count      = local.dashboard_count
+  role       = aws_iam_role.service["dashboard"].id
+  policy_arn = aws_iam_policy.metrics.arn
+}
+
+resource "aws_iam_policy" "metrics" {
+  name = "${var.project}-worker-metrics"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{

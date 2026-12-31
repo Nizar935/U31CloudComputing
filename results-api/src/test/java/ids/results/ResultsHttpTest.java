@@ -17,7 +17,10 @@ class ResultsHttpTest {
         assertEquals(100, pair.rate());
         assertEquals(128089, ReplayComparison.parse(batch + "-n128089-r100", null).count());
         assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n128090-r100", null));
-        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10000-r101", null));
+        assertEquals(101, ReplayComparison.parse(batch + "-n10000-r101", null).rate());
+        assertEquals(400, ReplayComparison.parse(batch + "-n128089-r400", null).rate());
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse(batch + "-n10000-r401", null));
+        assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse("12345678-abc-n1000-r51", null));
         assertThrows(IllegalArgumentException.class, () -> ReplayComparison.parse("12345678-abc-n10000-r100", null));
     }
 
@@ -27,6 +30,7 @@ class ResultsHttpTest {
         assertTrue(ReplayPanel.form("key", "setup=load").contains("value=\"100\""));
         assertTrue(ReplayPanel.form("key", "setup=compare").contains("value=\"50\""));
         assertTrue(ReplayPanel.form("key").contains("value=\"200\""));
+        assertTrue(ReplayPanel.form("key").contains("name=\"rate\" min=\"1\" max=\"400\" value=\"20\""));
     }
 
     @Test void liveProgressDoesNotShowAnOutdatedCountOrHideIncompleteDelivery() {

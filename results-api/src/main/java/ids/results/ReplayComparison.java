@@ -22,7 +22,7 @@ record ReplayComparison(String batch, int count, int rate) {
         int rate = match.group(2) == null ? 0 : Integer.parseInt(match.group(2));
         boolean heldOut = batch.startsWith("h42-");
         if (size == null || !size.matches("[1-9][0-9]{0,5}") || Integer.parseInt(size) > (heldOut ? 128_089 : 1000)
-                || rate > (heldOut ? 100 : 50)) {
+                || rate > (heldOut ? ReplayPanel.MAX_RATE : 50)) {
             throw new IllegalArgumentException("Check the original replay size and rate.");
         }
         return new ReplayComparison(batch, Integer.parseInt(size), rate);

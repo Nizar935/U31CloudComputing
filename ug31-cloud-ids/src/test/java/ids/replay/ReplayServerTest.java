@@ -57,7 +57,8 @@ class ReplayServerTest {
                     pool, Instant.now().plusSeconds(60));
             String key = server.state().token();
             assertEquals(400, server.start(new ReplayServer.Request(key, "both", 128090, 10)));
-            assertEquals(400, server.start(new ReplayServer.Request(key, "both", 5, 101)));
+            assertEquals(400, server.start(new ReplayServer.Request(key, "both", 5, 401)));
+            assertEquals(400, server.start(new ReplayServer.Request(key, "both", 5, 0)));
             assertEquals(422, server.start(new ReplayServer.Request(key, "both", 40, 1)));
             assertThrows(IllegalArgumentException.class, () -> server.start(new ReplayServer.Request(key, "unknown", 2, 1)));
             assertEquals(202, server.start(new ReplayServer.Request(key, "selected-features", 2, 1)));
@@ -80,7 +81,8 @@ class ReplayServerTest {
                 release.await(5, TimeUnit.SECONDS);
                 events.add("stored " + count);
             }, pool, Instant.now().plusSeconds(400));
-            assertEquals(202, server.start(new ReplayServer.Request(server.state().token(), "both", 10000, 100)));
+            assertEquals(202, server.start(new ReplayServer.Request(server.state().token(), "both", 10000, 400)));
+            assertTrue(server.state().runs().stream().allMatch(run -> run.id().endsWith("-n10000-r400")));
             assertTrue(waiting.await(3, TimeUnit.SECONDS));
             assertEquals("storing", server.state().phase());
             assertEquals(409, server.start(new ReplayServer.Request(server.state().token(), "both", 1, 1)));

@@ -1,0 +1,70 @@
+name: London Terraform controls
+
+on:
+  workflow_call:
+    inputs:
+      action:
+        type: string
+        required: true
+      experiment:
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: ug31-london
+  cancel-in-progress: false
+
+jobs:
+  session:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.repository_id == '1447484756' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.triggering_actor &&
+      contains(fromJSON('["183302243","183370053","182931280"]'), github.actor_id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    environment: ug31-london
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - name: Check London settings and release
+        env:
+          DEPLOY_ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          SESSION_ACTION: ${{ inputs.action }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$DEPLOY_ROLE" =~ ^arn:aws:iam::[0-9]{12}:role/ug31-github$ ]] || {
+            echo 'Set AWS_DEPLOY_ROLE_ARN for ug31-london first.'; exit 1;
+          }
+          if [[ "$SESSION_ACTION" == Start ]]; then
+            tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=1" --jq '.workflow_runs[0].conclusion')
+            [[ "$tip" == "$GITHUB_SHA" && "$result" == success ]] || {
+              echo 'Wait for green CI on the latest main commit before starting.'; exit 1;
+            }
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.13.5
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: ug31-${{ github.run_id }}
+          aws-region: eu-west-2
+          mask-aws-account-id: true
+      - name: Run the shared Terraform controls
+        shell: pwsh
+        env:
+          SESSION_ACTION: ${{ inputs.action }}
+          EXPERIMENT: ${{ inputs.experiment }}
+        run: ./.github/Session.ps1 -Action $env:SESSION_ACTION -Experiment $env:EXPERIMENT

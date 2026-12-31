@@ -35,10 +35,14 @@ locals {
   }]
 }
 
-resource "aws_iam_role_policy" "replay" {
-  count = local.replay_enabled ? 1 : 0
-  name  = "${var.project}-replay"
-  role  = aws_iam_role.service["dashboard"].id
+resource "aws_iam_role_policy_attachment" "replay" {
+  count      = local.replay_enabled ? 1 : 0
+  role       = aws_iam_role.service["dashboard"].id
+  policy_arn = aws_iam_policy.replay.arn
+}
+
+resource "aws_iam_policy" "replay" {
+  name = "${var.project}-replay"
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [

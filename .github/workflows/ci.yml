@@ -1,6 +1,4 @@
-# Continuous Integration (Member 2): on every push and pull request, run the detection and worker tests, check
-# the worker's Docker image builds, and build and test Member 3's ingestion Lambda.
-# The Terraform tests use a simulated AWS provider and no account credentials.
+# Check the Java services and Terraform without AWS credentials.
 name: CI
 
 on:
@@ -30,6 +28,9 @@ jobs:
 
       - name: Docker image builds
         run: docker build -t ug31-worker:ci .
+
+  dashboard:
+    uses: ./.github/workflows/dashboard.yml
 
   ingestion:
     runs-on: ubuntu-latest
@@ -67,7 +68,7 @@ jobs:
       - name: Check team commands
         shell: pwsh
         run: |
-          foreach ($file in 'Team.ps1', 'infra/New-DashboardSession.ps1', 'infra/Get-ScalingReport.ps1') {
+          foreach ($file in 'Team.ps1', 'infra/New-DashboardSession.ps1', 'infra/Get-ScalingReport.ps1', '.github/Session.ps1') {
             $errors = $null
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$null, [ref]$errors)
             if ($errors) { throw ($errors | Out-String) }
@@ -83,9 +84,13 @@ jobs:
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
           terraform test
+          cp .terraform.lock.hcl github/
+          terraform -chdir=github init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=github validate
+          terraform -chdir=github test
 
   team-package:
-    needs: [test-and-build, ingestion]
+    needs: [test-and-build, ingestion, dashboard]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

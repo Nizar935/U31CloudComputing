@@ -2,7 +2,7 @@
 
 We're using one project in London (`eu-west-2`). The replay sends records to API Gateway, Lambda puts them on SQS and the Fargate workers save their predictions in DynamoDB. The dashboard reads that same table.
 
-## Running a replay
+## Running a replay from PowerShell
 
 One of us starts the London session and stops it when everyone has finished. We share the Terraform state in S3. Use a fresh PowerShell window in the folder with `Team.ps1`. We need Terraform 1.13.5, AWS CLI v2 and access to UG31CloudIDS. Use your own login. If the team profile is already set up, skip these commands until the login expires.
 
@@ -23,11 +23,11 @@ For the owner's existing CLI profile add `-ProjectProfile ug31-tools` to each co
 
 We recreated the split recorded in `results/seed42.json` and verified both saved models once using `ids.data.HeldOutReplay`. The 128,089 test rows come from the 512,356-row sample. A fixed shuffle keeps the first 10,000 records in the same order as earlier runs. In the private models bucket, `datasets/seed42-v1/inputs/heldout-42.csv` holds 47 inputs per row and `datasets/seed42-v1/scoring/labels.csv` holds the matching record IDs and classes. The sender checks both files against their pinned hashes. Detection workers only read the models. We keep the files between sessions.
 
-The full pair at 50/s needs at least 86 minutes plus setup, processing and queue drain time. For a planned long test, use `.\Team.ps1 Start -Minutes 180`. Check credits first. We use smaller runs for demos.
+Allow about 86 minutes for both models at 50/s plus setup, processing and queue drain time. For a planned long test, use `.\Team.ps1 Start -Minutes 180`. Check credits first. We use smaller runs for demos.
 
 Open **Start / view replay**, choose a model, the number of rows and the target rate, then click **Start replay**. **Both models** sends the same rows twice with separate run IDs. The Java sender runs alongside the dashboard in Fargate and signs each request to the ingestion API. The worker loads both models from S3 and uses the version on each message. Older senders still use the worker's default model.
 
-We can send up to 128,089 records per model at a target of 1–100 records/s. The dashboard sender allows up to six requests in flight. It retries temporary failures twice with the same IDs. Responses can arrive out of order, so we match predictions by record ID. The sender waits for the first run's predictions in DynamoDB before starting the next model. Allow extra session time for the queue to drain. For runs over 10,000 rows we show accepted counts and verify storage at the end to avoid repeated full reads. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
+We can send up to 128,089 records per model at a target of 1–400 records/s. Sending both full runs at 400/s takes at least 10 minutes 41 seconds. The actual rate depends on request latency and how quickly workers drain the queue. The dashboard sender allows up to six requests in flight. It retries temporary failures twice with the same IDs. Responses can arrive out of order, so we match predictions by record ID. The sender waits for the first run's predictions in DynamoDB before starting the next model. Allow extra session time for the queue to drain. For runs over 10,000 rows we show accepted counts and verify storage at the end to avoid repeated full reads. Only the current session tracks sender progress. Stored predictions stay in DynamoDB.
 
 After choosing **Both models**, click **Compare models** on the replay page or open either saved run. The table checks both sets of row IDs and model versions before showing timings. Click a class under **Prediction differences** to open that record. Latency includes time in SQS and stops just before the database write.
 
@@ -94,8 +94,19 @@ Run `terraform -chdir=infra apply -var=run_services=false` without `build_tag` a
 
 ## GitHub Actions
 
-After the worker and ingestion jobs pass on a push to main, open **Actions → CI → the run → Artifacts**. Download **UG31-London** for that commit and extract it into a fresh folder. It contains the team controls, Terraform configuration and both models. Use the steps at the top of this file. Each person signs in separately. The package points to our tested images in ECR. Publishing it leaves AWS off if it was off.
+We can start and stop the same Terraform deployment from **Actions → UG31 session → Run workflow** on `main`. One person runs it for everyone. Wait for each job to finish before choosing another action.
 
-CI builds the Java services and checks Terraform. The manual **UG31 session** workflow uses the same Terraform commands with a pinned release. It needs an AWS OIDC role, the `AWS_DEPLOY_ROLE_ARN` variable and a protected `ug31-london` environment restricted to main. Keep it disabled until those settings are approved. The role needs access to the project resources and the single SecureString `/ug31/dashboard/access` in Parameter Store. The start job gives the dashboard address in its summary. Retrieve the temporary code in London and run **Stop** after use. If startup fails, check **Status** and **Stop** before retrying.
+- **Check** verifies access and the idle setup. **Status** shows task, service and load balancer counts in the job log.
+- **Preview** shows how many resources Terraform would change. Use **Demo** for a normal run, **Comparison** for one fixed worker or **Scaling** to test autoscaling.
+- **Start** uses the selected settings after CI passes on the latest commit. Open **Systems Manager → Parameter Store** in London. Open the URL in `/ug31/dashboard/login` and use **Show** on `/ug31/dashboard/access` for the temporary code. Keep both out of recordings. Choose the model, record count and rate on the dashboard.
+- **Stop** after the replay finishes. If a queue still contains records, check both queues before retrying. Verify zero tasks, services and load balancers with **Status**. Expiry only closes access. If a job fails or gets cancelled, check **Status** and use **Stop** or the current PowerShell package.
+
+CI tests the worker, dashboard, ingestion and Terraform. It publishes **UG31-London** under the successful main run's **Artifacts**. Extract the latest package into a fresh folder for PowerShell. Older packages predate the shared IAM policies. A push leaves the running session alone. To release different container images, follow the build and scan steps above and change the pinned tag in the same commit as the code.
+
+### One-time setup
+
+The AWS owner manages the GitHub role separately in `infra/github` using Terraform 1.13.5 and the provider lock file from `infra`. Its state is separate from the session. The three dashboard policies in the application stack must exist before the first session. Only the owner applies those changes during idle setup.
+
+The repo owner creates the `ug31-london` environment, allows only the `main` branch and sets the environment variable `AWS_DEPLOY_ROLE_ARN` to the Terraform output `deploy_role_arn`. GitHub uses temporary AWS credentials. The role checks the repo, branch, environment, reusable workflow and our three GitHub IDs. Each of us needs write access to run the workflow and our own AWS access to read the two dashboard parameters.
 
 See [the parallel experiment](PARALLEL-GOAGA.md) for the separate feature search. Leave it off during a traffic replay.
