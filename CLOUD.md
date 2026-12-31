@@ -41,7 +41,9 @@ The rate is a target for the sender. For example, in `h42-d2eb9542-41c-n10000-r5
 
 For repeat tests, use the same sample size at 20, 50, 75 and 100 records/s. Look at the rate actually reached, queue depth, 95th percentile latency and CPU together. Repeat the comparison before drawing a conclusion. The load preset alone doesn't guarantee that AWS adds a worker.
 
-For a separate manual Terraform experiment outside the team script, set `min_workers = 1` and `max_workers = 1` before starting the session. Use **Both models**, 10,000 records each and a target of 50 records/s. Allow about eight minutes plus a few minutes for CloudWatch. Leave other replays off during the test. Open **CPU & cost** and click **Refresh metrics** once the readings arrive. Restore the usual worker limits at shutdown.
+For a fair comparison, run `.\Team.ps1 Start -Experiment Comparison` instead of the usual Start command. This keeps one 512-unit worker for both models. Choose **Both models**, 10,000 records each and a target of 50 records/s. Allow about eight minutes plus a few minutes for CloudWatch. Leave other replays off during the test. Open **CPU & cost** and click **Refresh metrics** once the readings arrive. Finish with `.\Team.ps1 Stop`.
+
+The target controls how fast we send records. At low rates both models may keep up. Compare the measured throughput, the time 95% of records took (p95) and any queue build-up. A slow sender can also limit the rate. Repeat at the same settings before attributing a difference to the model.
 
 We use complete UTC minutes within each replay so the first model's CPU samples don't spill into the next one. The table shows mean ECS worker CPU utilisation and the number of minutes used. Short runs, missing readings and expired one-minute data show as unavailable. The CPU and cost panel also skips comparisons spanning more than two hours.
 
@@ -49,14 +51,7 @@ For each minute we multiply the average CPU and memory reservation per worker by
 
 ## Checking worker autoscaling
 
-For a short scaling test we used these extra settings in the local `infra/terraform.tfvars` before starting the replay session. The usual settings are 512 CPU units and a target of 100. Keep the scaling test separate from the model speed comparison because the number of workers can change halfway through.
-
-```hcl
-worker_cpu     = 256
-backlog_target = 5
-min_workers    = 1
-max_workers    = 2
-```
+For a separate session, run `.\Team.ps1 Start -Experiment Scaling`. This gives us 45 minutes of dashboard access, one or two workers with 256 CPU units each and a target of five waiting records per worker. The usual demo uses 512 CPU units and a target of 100. We can use `Preview` in place of `Start` to check either plan. Both experiments use the usual `.\Team.ps1 Stop` command and leave the defaults in place for the next demo.
 
 Start with an empty queue and one running worker. Allow 45 minutes for the session. Choose **Both models**, 10,000 rows each, at a target of 100 records/s. Leave the worker count alone. In CloudWatch we divide the visible records in `ug31-records` by the running tasks in `ug31-worker`. A short spike can clear before AWS adds a worker.
 
@@ -98,6 +93,8 @@ Repeat the last command until the build finishes. CodeBuild tries a synthetic ro
 Run `terraform -chdir=infra apply -var=run_services=false` without `build_tag` afterwards. Check that it only removes the temporary project, log group, role, policy and ZIP. Both images stay in ECR. Tags starting with `candidate-` are tests of uncommitted changes. To promote a new build, verify both images and update `infra/replay-image.txt` to their common tag. Keep using the tested tag until then.
 
 ## GitHub Actions
+
+After the worker and ingestion jobs pass on a push to main, open **Actions → CI → the run → Artifacts**. Download **UG31-London** for that commit and extract it into a fresh folder. It contains the team controls, Terraform configuration and both models. Use the steps at the top of this file. Each person signs in separately. The package points to our tested images in ECR. Publishing it leaves AWS off if it was off.
 
 CI builds the Java services and checks Terraform. The manual **UG31 session** workflow uses the same Terraform commands with a pinned release. It needs an AWS OIDC role, the `AWS_DEPLOY_ROLE_ARN` variable and a protected `ug31-london` environment restricted to main. Keep it disabled until those settings are approved. The role needs access to the project resources and the single SecureString `/ug31/dashboard/access` in Parameter Store. The start job gives the dashboard address in its summary. Retrieve the temporary code in London and run **Stop** after use. If startup fails, check **Status** and **Stop** before retrying.
 

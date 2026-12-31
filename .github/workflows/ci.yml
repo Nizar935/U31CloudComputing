@@ -67,7 +67,7 @@ jobs:
       - name: Check team commands
         shell: pwsh
         run: |
-          foreach ($file in 'Team.ps1', 'infra/New-DashboardSession.ps1') {
+          foreach ($file in 'Team.ps1', 'infra/New-DashboardSession.ps1', 'infra/Get-ScalingReport.ps1') {
             $errors = $null
             [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$null, [ref]$errors)
             if ($errors) { throw ($errors | Out-String) }
@@ -83,3 +83,40 @@ jobs:
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
           terraform test
+
+  team-package:
+    needs: [test-and-build, ingestion]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Prepare the London controls for the pinned release
+        shell: pwsh
+        run: |
+          $package = Join-Path $env:RUNNER_TEMP 'UG31-London'
+          $files = @(
+            'Team.ps1', 'CLOUD.md', 'infra/.terraform.lock.hcl',
+            'infra/New-DashboardSession.ps1', 'infra/Get-ScalingReport.ps1',
+            'infra/images.yml', 'infra/replay-image.txt',
+            'ug31-cloud-ids/models/ids-model.bin', 'ug31-cloud-ids/models/ids-model-all.bin'
+          )
+          $files += git ls-files -- 'infra/*.tf' ':!infra/*/*'
+          if ($LASTEXITCODE -or 'infra/backend.tf' -notin $files) { throw 'Missing shared backend' }
+          foreach ($file in $files) {
+            $target = Join-Path $package $file
+            New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
+            Copy-Item -LiteralPath $file -Destination $target -ErrorAction Stop
+          }
+          "London controls for commit $env:GITHUB_SHA. See CLOUD.md before starting a shared session." >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UG31-London-${{ github.sha }}
+          path: ${{ runner.temp }}/UG31-London/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14

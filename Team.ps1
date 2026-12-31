@@ -3,9 +3,21 @@ param(
  [string]$ProjectProfile='ug31-team',
  [ValidateRange(5,180)][int]$Minutes=30,
  [switch]$NoBrowser,
- [switch]$ApprovePlan
+ [switch]$ApprovePlan,
+ [ValidateSet('Demo','Comparison','Scaling')][string]$Experiment='Demo'
 )
 $ErrorActionPreference='Stop'
+if ($PSBoundParameters.ContainsKey('Experiment') -and $Action -notin 'Preview','Start') {
+    throw 'Use -Experiment with Preview or Start only. Stop always returns to the shared idle settings.'
+}
+# Pass these only to this plan. The saved plan carries the settings through apply.
+$experimentArgs = @()
+if ($Experiment -eq 'Comparison') {
+    $experimentArgs = @('-var=min_workers=1','-var=max_workers=1','-var=worker_cpu=512')
+} elseif ($Experiment -eq 'Scaling') {
+    $experimentArgs = @('-var=min_workers=1','-var=max_workers=2','-var=worker_cpu=256','-var=backlog_target=5')
+    if (!$PSBoundParameters.ContainsKey('Minutes')) { $Minutes = 45 }
+}
 $project = if(Test-Path "$PSScriptRoot/infra/backend.tf"){$PSScriptRoot}else{Join-Path $PSScriptRoot 'Project'}
 $changed = 'AWS_PROFILE','AWS_REGION','AWS_DEFAULT_REGION','AWS_PAGER','TF_IN_AUTOMATION','TF_DATA_DIR','TF_WORKSPACE','CHECKPOINT_DISABLE','TF_VAR_run_services','TF_VAR_browser_access','TF_VAR_dashboard','TF_VAR_image_tag','TF_VAR_enable_replay'
 $previous = @{}
@@ -99,6 +111,7 @@ try {
         $env:TF_VAR_image_tag=$tag
         $env:TF_VAR_dashboard=@{image_tag=$tag}|ConvertTo-Json -Compress
         $env:TF_VAR_run_services='true'
+        Write-Host "Session settings: $Experiment ($Minutes minutes of dashboard access)."
         $code=./infra/New-DashboardSession.ps1 -Minutes $Minutes -EnableReplay
         if(!$code){throw 'Could not create login.'}
     } else {
@@ -112,14 +125,14 @@ try {
         }
     }
     if($Action -eq 'Preview'){
-        terraform -chdir=infra plan -input=false -lock-timeout=10s
+        terraform -chdir=infra plan -input=false -lock-timeout=10s @experimentArgs
         if ($LASTEXITCODE){throw 'Preview failed.'}
         Write-Host 'Preview only. Nothing was started.'
         return
     }
     Write-Host 'Check the plan. Keep the models, results, queues and repositories. Only confirm if the team is ready.'
     $planFile=Join-Path $env:TF_DATA_DIR ("session-" + [guid]::NewGuid() + ".tfplan")
-    terraform -chdir=infra plan -no-color -input=false -lock-timeout=10s "-out=$planFile"
+    terraform -chdir=infra plan -no-color -input=false -lock-timeout=10s "-out=$planFile" @experimentArgs
     if($LASTEXITCODE){throw 'Plan failed.'}
     $plan=terraform -chdir=infra show -json $planFile | Out-String | ConvertFrom-Json
     if($LASTEXITCODE -or !$plan.resource_changes){throw 'Could not review plan.'}

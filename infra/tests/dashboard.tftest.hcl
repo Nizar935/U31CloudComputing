@@ -96,6 +96,25 @@ run "worker_only" {
   }
 }
 
+run "single_worker_comparison" {
+  command = plan
+  variables {
+    run_services = true
+    min_workers  = 1
+    max_workers  = 1
+    worker_cpu   = 512
+  }
+  assert {
+    condition = (
+      aws_ecs_service.worker[0].desired_count == 1 &&
+      aws_appautoscaling_target.worker[0].min_capacity == 1 &&
+      aws_appautoscaling_target.worker[0].max_capacity == 1 &&
+      tonumber(aws_ecs_task_definition.worker.cpu) == 512
+    )
+    error_message = "Both models must use the same single half-vCPU worker."
+  }
+}
+
 run "scaling_test" {
   command = plan
   variables {
@@ -108,6 +127,7 @@ run "scaling_test" {
       aws_ecs_service.worker[0].desired_count == 1 &&
       aws_appautoscaling_target.worker[0].min_capacity == 1 &&
       aws_appautoscaling_target.worker[0].max_capacity == 2 &&
+      tonumber(aws_ecs_task_definition.worker.cpu) == 256 &&
       aws_appautoscaling_target.worker[0].scalable_dimension == "ecs:service:DesiredCount" &&
       aws_appautoscaling_policy.backlog_per_worker[0].policy_type == "TargetTrackingScaling" &&
       aws_appautoscaling_policy.backlog_per_worker[0].target_tracking_scaling_policy_configuration[0].target_value == 5 &&

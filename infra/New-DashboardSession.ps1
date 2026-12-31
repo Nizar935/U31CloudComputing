@@ -2,6 +2,7 @@
 param([ValidateRange(5, 180)] [int] $Minutes = 30, [switch] $EnableReplay)
 
 $ErrorActionPreference = 'Stop'
+if (!$EnableReplay -and $Minutes -gt 60) { throw 'Read-only dashboard sessions can last up to 60 minutes.' }
 $env:TF_VAR_enable_replay = $EnableReplay.IsPresent.ToString().ToLowerInvariant()
 $bytes = New-Object byte[] 32
 $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()

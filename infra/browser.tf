@@ -28,9 +28,9 @@ resource "aws_apigatewayv2_api" "browser" {
     precondition {
       condition = (
         timecmp(var.browser_access.expires_at, plantimestamp()) > 0 &&
-        timecmp(var.browser_access.expires_at, timeadd(plantimestamp(), "1h")) <= 0
+        timecmp(var.browser_access.expires_at, timeadd(plantimestamp(), var.enable_replay ? "3h" : "1h")) <= 0
       )
-      error_message = "Choose a session ending within the next hour."
+      error_message = "Choose a future expiry within three hours for replays or one hour for a read-only session."
     }
   }
 }
